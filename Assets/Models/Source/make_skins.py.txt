@@ -1,0 +1,270 @@
+# Builds the extra shop skins (Pirate, Mummy, Knight, Pilot, Skeleton, Magma Golem) and exports them as FBX.
+# Same size and proportions as the Robot / Ninja / Astronaut skins in make_extras (1.8 m, feet at 0,
+# front facing -Y in Blender = +Z forward in Unity).
+# Run inside Blender (Text Editor > Run Script) after setting OUT_DIR, or with:
+#   blender -b -P make_skins.py -- <models_dir>
+import bpy, math, sys, os
+
+argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+OUT_DIR = argv[0] if argv else globals().get("OUT_DIR", "")
+
+scene = bpy.data.scenes.get("DodgeSkins") or bpy.data.scenes.new("DodgeSkins")
+for o in list(scene.objects):
+    bpy.data.objects.remove(o, do_unlink=True)
+bpy.context.window.scene = scene
+
+MATS = {}
+def mat(name, rgb, emit=0.0, metal=0.0, rough=0.6):
+    if name in MATS:
+        return MATS[name]
+    m = bpy.data.materials.get(name) or bpy.data.materials.new(name)
+    m.use_nodes = True
+    b = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    b.inputs["Base Color"].default_value = (*rgb, 1)
+    b.inputs["Metallic"].default_value = metal
+    b.inputs["Roughness"].default_value = rough
+    b.inputs["Emission Strength"].default_value = emit
+    if emit > 0:
+        b.inputs["Emission Color"].default_value = (*rgb, 1)
+    m.diffuse_color = (*rgb, 1)
+    MATS[name] = m
+    return m
+
+def finish(obj, parent, material, bevel=0.0):
+    obj.data.materials.append(material)
+    obj.parent = parent
+    if bevel > 0:
+        mod = obj.modifiers.new("Bevel", "BEVEL")
+        mod.width = bevel
+        mod.segments = 1
+        mod.limit_method = "ANGLE"
+    for p in obj.data.polygons:
+        p.use_smooth = False
+    return obj
+
+def R(rot):
+    return [math.radians(a) for a in rot]
+
+def box(name, parent, material, loc, size, rot=(0, 0, 0), bevel=0.02):
+    bpy.ops.mesh.primitive_cube_add(size=1, location=loc, rotation=R(rot))
+    o = bpy.context.active_object
+    o.name = name
+    o.scale = size
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    return finish(o, parent, material, bevel)
+
+def cyl(name, parent, material, loc, r, depth, rot=(0, 0, 0), verts=10, bevel=0.0):
+    bpy.ops.mesh.primitive_cylinder_add(vertices=verts, radius=r, depth=depth, location=loc, rotation=R(rot))
+    o = bpy.context.active_object
+    o.name = name
+    return finish(o, parent, material, bevel)
+
+def sphere(name, parent, material, loc, r, scale=(1, 1, 1), seg=12, rings=8):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=seg, ring_count=rings, radius=r, location=loc)
+    o = bpy.context.active_object
+    o.name = name
+    o.scale = scale
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    return finish(o, parent, material)
+
+def rock(name, parent, material, loc, r, scale=(1, 1, 1)):
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=r, location=loc)
+    o = bpy.context.active_object
+    o.name = name
+    o.scale = scale
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    return finish(o, parent, material)
+
+def cone(name, parent, material, loc, r1, r2, depth, rot=(0, 0, 0), verts=8):
+    bpy.ops.mesh.primitive_cone_add(vertices=verts, radius1=r1, radius2=r2, depth=depth, location=loc, rotation=R(rot))
+    o = bpy.context.active_object
+    o.name = name
+    return finish(o, parent, material)
+
+def root(name):
+    bpy.ops.object.empty_add(location=(0, 0, 0))
+    e = bpy.context.active_object
+    e.name = name
+    return e
+
+# Same body as the other skins so every skin fits the player's collider.
+def body(Rt, suit, legs, hands, shoe, belt, arms=None):
+    arms = arms or suit
+    for side in (-1, 1):
+        box("Leg", Rt, legs, (0.13 * side, 0, 0.47), (0.17, 0.2, 0.62))
+        box("Shoe", Rt, shoe, (0.13 * side, -0.04, 0.08), (0.2, 0.32, 0.16))
+        sphere("Shoulder", Rt, arms, (0.33 * side, 0, 1.33), 0.11)
+        cyl("Arm", Rt, arms, (0.35 * side, 0, 1.08), 0.075, 0.46, verts=8)
+        sphere("Hand", Rt, hands, (0.35 * side, 0, 0.82), 0.075, seg=8, rings=6)
+    box("Hips", Rt, legs, (0, 0, 0.8), (0.44, 0.24, 0.14))
+    box("Torso", Rt, suit, (0, 0, 1.12), (0.52, 0.3, 0.52), bevel=0.05)
+    box("Belt", Rt, belt, (0, 0, 0.88), (0.5, 0.31, 0.06), bevel=0.0)
+    cyl("Neck", Rt, hands, (0, 0, 1.42), 0.07, 0.1, verts=8)
+
+skin = mat("SkinTone", (0.95, 0.72, 0.55))
+black = mat("Skin_Black", (0.06, 0.06, 0.07))
+steel = mat("Skin_Steel", (0.75, 0.77, 0.8), metal=0.85, rough=0.25)
+gold = mat("Skin_Gold", (1.0, 0.75, 0.2), metal=0.9, rough=0.25)
+
+# ---------------- PIRATE: striped shirt, tricorn hat, eyepatch, beard, cutlass ----------------
+PI = root("Skin_Pirate")
+shirt = mat("Pirate_Shirt", (0.95, 0.93, 0.88))
+stripe = mat("Pirate_Red", (0.8, 0.1, 0.1))
+pants = mat("Pirate_Pants", (0.2, 0.22, 0.4))
+boot = mat("Pirate_Boot", (0.25, 0.14, 0.07))
+beard = mat("Pirate_Beard", (0.3, 0.15, 0.05))
+body(PI, shirt, pants, skin, boot, black)
+for z in (0.96, 1.08, 1.2, 1.32):
+    box("Stripe", PI, stripe, (0, 0, z), (0.53, 0.31, 0.04), bevel=0.0)
+for side in (-1, 1):
+    box("BootTop", PI, boot, (0.13 * side, 0, 0.3), (0.2, 0.23, 0.2))
+box("Buckle", PI, gold, (0, -0.16, 0.88), (0.1, 0.02, 0.07), bevel=0.0)
+sphere("Head", PI, skin, (0, 0, 1.6), 0.18, scale=(1, 1, 1.05))
+box("Beard", PI, beard, (0, -0.1, 1.5), (0.26, 0.12, 0.14), bevel=0.03)
+box("Eyepatch", PI, black, (0.07, -0.175, 1.64), (0.08, 0.02, 0.07), bevel=0.0)
+box("PatchStrap", PI, black, (0, 0, 1.67), (0.38, 0.38, 0.02), rot=(0, -15, 0), bevel=0.0)
+sphere("Eye", PI, black, (-0.07, -0.17, 1.64), 0.025, seg=6, rings=4)
+cyl("HatBrim", PI, black, (0, 0, 1.76), 0.27, 0.04, verts=3)
+cyl("HatTop", PI, black, (0, 0, 1.84), 0.17, 0.14, verts=10)
+box("Skull", PI, shirt, (0, -0.16, 1.84), (0.07, 0.02, 0.07), bevel=0.0)
+box("Cutlass", PI, steel, (0.42, -0.1, 0.62), (0.03, 0.06, 0.55), rot=(15, 0, 0), bevel=0.0)
+box("Guard", PI, gold, (0.42, -0.04, 0.9), (0.08, 0.12, 0.03), bevel=0.0)
+
+# ---------------- MUMMY: bandages everywhere, glowing green eyes, loose wraps ----------------
+MU = root("Skin_Mummy")
+wrap = mat("Mummy_Wrap", (0.88, 0.82, 0.66), rough=0.9)
+wrapD = mat("Mummy_WrapDark", (0.68, 0.6, 0.45), rough=0.9)
+eye = mat("Mummy_Eye", (0.3, 1.0, 0.3), emit=3.0)
+body(MU, wrap, wrap, wrap, wrapD, wrapD)
+for i, z in enumerate((0.98, 1.1, 1.22, 1.34)):
+    box("Wrap", MU, wrapD, (0, 0, z), (0.535, 0.315, 0.03), rot=(0, 6 if i % 2 else -6, 0), bevel=0.0)
+for side in (-1, 1):
+    for z in (0.3, 0.5, 0.68):
+        box("LegWrap", MU, wrapD, (0.13 * side, 0, z), (0.18, 0.21, 0.025), rot=(0, 8 * side, 0), bevel=0.0)
+    for z in (0.95, 1.15):
+        cyl("ArmWrap", MU, wrapD, (0.35 * side, 0, z), 0.08, 0.025, verts=8)
+sphere("Head", MU, wrap, (0, 0, 1.6), 0.19, scale=(1, 1, 1.05))
+for z in (1.52, 1.7):
+    cyl("HeadWrap", MU, wrapD, (0, 0, z), 0.195, 0.03, rot=(0, 8, 0), verts=12)
+for side in (-1, 1):
+    sphere("Eye", MU, eye, (0.07 * side, -0.165, 1.62), 0.035, seg=6, rings=4)
+box("LooseWrap", MU, wrap, (0.2, 0.05, 0.72), (0.05, 0.02, 0.3), rot=(10, 20, 0), bevel=0.0)
+box("LooseWrap2", MU, wrap, (-0.4, 0.0, 0.7), (0.04, 0.02, 0.22), rot=(0, -12, 0), bevel=0.0)
+
+# ---------------- KNIGHT: full plate armour, helmet with visor slit, red plume, shield, sword ----------------
+KN = root("Skin_Knight")
+plate = mat("Knight_Plate", (0.72, 0.74, 0.78), metal=0.9, rough=0.25)
+plateD = mat("Knight_Dark", (0.35, 0.36, 0.4), metal=0.8, rough=0.35)
+plume = mat("Knight_Plume", (0.85, 0.1, 0.12))
+crest = mat("Knight_Crest", (0.15, 0.25, 0.75))
+body(KN, plate, plateD, plateD, plateD, plateD, arms=plate)
+box("Breastplate", KN, plate, (0, -0.06, 1.14), (0.48, 0.24, 0.42), bevel=0.06)
+for side in (-1, 1):
+    sphere("Pauldron", KN, plate, (0.33 * side, 0, 1.36), 0.15, scale=(1.1, 1, 0.75))
+    box("Knee", KN, plate, (0.13 * side, -0.11, 0.48), (0.15, 0.04, 0.12), bevel=0.02)
+box("Helmet", KN, plate, (0, 0, 1.62), (0.34, 0.34, 0.34), bevel=0.06)
+box("Visor", KN, black, (0, -0.172, 1.64), (0.24, 0.02, 0.04), bevel=0.0)
+for x in (-0.05, 0.05):
+    box("Breath", KN, black, (x, -0.172, 1.54), (0.02, 0.02, 0.06), bevel=0.0)
+cone("Plume", KN, plume, (0, 0.05, 1.88), 0.06, 0.02, 0.22, rot=(-25, 0, 0), verts=6)
+box("Shield", KN, crest, (-0.46, -0.05, 1.05), (0.05, 0.38, 0.48), bevel=0.03)
+box("ShieldBand", KN, gold, (-0.49, -0.05, 1.05), (0.02, 0.06, 0.46), bevel=0.0)
+box("ShieldBand2", KN, gold, (-0.49, -0.05, 1.1), (0.02, 0.36, 0.06), bevel=0.0)
+box("Sword", KN, steel, (0.4, -0.05, 0.62), (0.04, 0.03, 0.7), bevel=0.0)
+box("CrossGuard", KN, gold, (0.4, -0.05, 0.98), (0.04, 0.2, 0.04), bevel=0.0)
+
+# ---------------- PILOT: leather jacket, aviator cap and goggles, long white scarf ----------------
+PO = root("Skin_Pilot")
+leather = mat("Pilot_Leather", (0.45, 0.25, 0.12), rough=0.7)
+fur = mat("Pilot_Fur", (0.92, 0.87, 0.75), rough=1.0)
+khaki = mat("Pilot_Khaki", (0.55, 0.5, 0.33))
+lens = mat("Pilot_Lens", (0.35, 0.8, 1.0), metal=0.4, rough=0.1)
+scarf = mat("Pilot_Scarf", (0.97, 0.97, 0.97))
+body(PO, leather, khaki, skin, black, black, arms=leather)
+box("Collar", PO, fur, (0, 0, 1.36), (0.48, 0.32, 0.08), bevel=0.03)
+box("Zip", PO, gold, (0, -0.155, 1.12), (0.02, 0.02, 0.48), bevel=0.0)
+for side in (-1, 1):
+    box("Pocket", PO, leather, (0.15 * side, -0.16, 1.02), (0.12, 0.02, 0.1), bevel=0.0)
+    cyl("Cuff", PO, fur, (0.35 * side, 0, 0.88), 0.085, 0.05, verts=8)
+sphere("Head", PO, skin, (0, 0, 1.6), 0.18, scale=(1, 1, 1.05))
+sphere("Cap", PO, leather, (0, 0.02, 1.65), 0.195, scale=(1, 1, 0.9), seg=12, rings=8)
+for side in (-1, 1):
+    box("EarFlap", PO, leather, (0.18 * side, 0, 1.55), (0.05, 0.14, 0.16), bevel=0.02)
+    cyl("Goggle", PO, lens, (0.075 * side, -0.16, 1.72), 0.055, 0.04, rot=(90, 0, 0), verts=10)
+    cyl("GoggleRim", PO, gold, (0.075 * side, -0.15, 1.72), 0.065, 0.03, rot=(90, 0, 0), verts=10)
+box("Scarf", PO, scarf, (0, 0, 1.43), (0.3, 0.3, 0.07), bevel=0.02)
+box("ScarfTail", PO, scarf, (0.12, 0.3, 1.3), (0.1, 0.4, 0.04), rot=(-30, 0, 10), bevel=0.0)
+
+# ---------------- SKELETON: bones over a black suit, skull with dark sockets ----------------
+SK = root("Skin_Skeleton")
+bone = mat("Skeleton_Bone", (0.93, 0.9, 0.82))
+voidM = mat("Skeleton_Void", (0.02, 0.02, 0.03))
+glowR = mat("Skeleton_Glow", (1.0, 0.2, 0.15), emit=3.0)
+body(SK, voidM, voidM, bone, bone, bone, arms=voidM)
+for z in (1.0, 1.1, 1.2, 1.3):
+    box("Rib", SK, bone, (0, -0.152, z), (0.42 - (z - 1.0) * 0.2, 0.02, 0.035), bevel=0.0)
+box("Spine", SK, bone, (0, -0.16, 1.15), (0.04, 0.02, 0.5), bevel=0.0)
+for side in (-1, 1):
+    box("ArmBone", SK, bone, (0.35 * side, -0.07, 1.08), (0.03, 0.02, 0.44), bevel=0.0)
+    box("LegBone", SK, bone, (0.13 * side, -0.105, 0.47), (0.04, 0.02, 0.6), bevel=0.0)
+    sphere("KneeCap", SK, bone, (0.13 * side, -0.11, 0.47), 0.04, seg=6, rings=4)
+sphere("Skull", SK, bone, (0, 0, 1.63), 0.19, scale=(1, 1, 1.05))
+box("Jaw", SK, bone, (0, -0.06, 1.47), (0.22, 0.2, 0.08), bevel=0.02)
+for side in (-1, 1):
+    sphere("Socket", SK, voidM, (0.075 * side, -0.15, 1.65), 0.055, seg=8, rings=5)
+    sphere("EyeGlow", SK, glowR, (0.075 * side, -0.175, 1.65), 0.02, seg=6, rings=4)
+cone("Nose", SK, voidM, (0, -0.18, 1.57), 0.03, 0.0, 0.05, rot=(-90, 0, 0), verts=3)
+for x in (-0.06, -0.02, 0.02, 0.06):
+    box("Tooth", SK, voidM, (x, -0.16, 1.5), (0.008, 0.02, 0.04), bevel=0.0)
+
+# ---------------- MAGMA GOLEM: chunky basalt rocks with glowing lava cracks ----------------
+MG = root("Skin_MagmaGolem")
+basalt = mat("Golem_Rock", (0.16, 0.12, 0.12), rough=0.9)
+lava = mat("Golem_Lava", (1.0, 0.4, 0.05), emit=1.2)
+core = mat("Golem_Core", (1.0, 0.8, 0.3), emit=1.6)
+body(MG, basalt, basalt, basalt, basalt, lava)
+for side in (-1, 1):
+    rock("ShoulderRock", MG, basalt, (0.36 * side, 0, 1.4), 0.17, scale=(1.1, 1, 0.9))
+    rock("FistRock", MG, basalt, (0.36 * side, 0, 0.8), 0.12)
+    rock("KneeRock", MG, basalt, (0.13 * side, -0.05, 0.5), 0.12)
+    box("ArmCrack", MG, lava, (0.35 * side, -0.07, 1.1), (0.02, 0.02, 0.35), rot=(0, 10 * side, 0), bevel=0.0)
+    box("LegCrack", MG, lava, (0.13 * side, -0.105, 0.3), (0.02, 0.02, 0.3), rot=(0, -12 * side, 0), bevel=0.0)
+rock("ChestRock", MG, basalt, (0, -0.05, 1.15), 0.3, scale=(1, 0.65, 0.9))
+sphere("Core", MG, core, (0, -0.23, 1.17), 0.08, seg=8, rings=6)
+for rot in ((0, 25, 0), (0, -40, 0), (0, 80, 0)):
+    box("ChestCrack", MG, lava, (0, -0.24, 1.17), (0.32, 0.02, 0.025), rot=rot, bevel=0.0)
+rock("Head", MG, basalt, (0, 0, 1.62), 0.2, scale=(1.05, 1, 0.95))
+for side in (-1, 1):
+    box("Eye", MG, core, (0.07 * side, -0.18, 1.64), (0.07, 0.03, 0.035), rot=(0, 12 * side, 0), bevel=0.0)
+box("Mouth", MG, lava, (0, -0.18, 1.54), (0.14, 0.03, 0.03), bevel=0.0)
+for side in (-1, 1):
+    cone("Horn", MG, basalt, (0.14 * side, 0, 1.82), 0.06, 0.0, 0.18, rot=(0, 25 * side, 0), verts=5)
+
+SKINS = [PI, MU, KN, PO, SK, MG]
+for i, r in enumerate(SKINS):
+    r.location = (i * 1.1, 0, 0)
+
+def export(root_obj, filename):
+    bpy.ops.object.select_all(action="DESELECT")
+    root_obj.select_set(True)
+    for c in root_obj.children_recursive:
+        c.select_set(True)
+    bpy.ops.export_scene.fbx(
+        filepath=os.path.join(OUT_DIR, filename),
+        use_selection=True,
+        object_types={"EMPTY", "MESH"},
+        apply_scale_options="FBX_SCALE_UNITS",
+        axis_forward="-Z",
+        axis_up="Y",
+        bake_space_transform=True,
+        use_mesh_modifiers=True,
+        mesh_smooth_type="FACE",
+        add_leaf_bones=False,
+    )
+
+if OUT_DIR:
+    for r in SKINS:
+        loc = r.location.copy()
+        r.location = (0, 0, 0)
+        export(r, r.name + ".fbx")
+        r.location = loc

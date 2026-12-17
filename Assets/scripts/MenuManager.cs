@@ -305,7 +305,8 @@ public class MenuManager : MonoBehaviour
     void AddColourCard(int index, bool equipped)
     {
         ShopColour colour = colours[index];
-        ShopCard card = Instantiate(cardPrefab, colour.model != null ? skinGrid : colourGrid);
+        // Every item is a skin now (Classic = the normal model), so they all share one grid.
+        ShopCard card = Instantiate(cardPrefab, skinGrid);
         card.name = colour.displayName;
         card.menu = this;
         card.colourIndex = index;
