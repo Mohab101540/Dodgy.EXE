@@ -1112,7 +1112,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 7d08d65ffebbad540b9bc5cabe9930db, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Turret
-  projectilePrefab: {fileID: 2755783925770746658, guid: 6dab33d2025eee842bf47478b6963651, type: 3}
+  projectilePrefab: {fileID: 2755783925770746658, guid: c476898db54d76e4986711e35765b6e0, type: 3}
   muzzle: {fileID: 2123203793}
   fireInterval: 3.2
   windUpTime: 0.9
@@ -1573,6 +1573,8 @@ MonoBehaviour:
   yellowProjectile: {fileID: 2755783925770746658, guid: 465e23dce2c695c41a8353d3af756e45, type: 3}
   blueProjectile: {fileID: 2755783925770746658, guid: bf867bb677bee5f46942d8ef14bceea6, type: 3}
   bouncerProjectile: {fileID: 2755783925770746658, guid: abedde515032f1a43b8f866007a41177, type: 3}
+  curverProjectile: {fileID: 2755783925770746658, guid: 1241c0e8e1298c3498bc731a32a67d55, type: 3}
+  homingProjectile: {fileID: 2755783925770746658, guid: 0c9ec362e28a70e48956e7a059df880a, type: 3}
   player: {fileID: 1772871776}
   throwPoint: {fileID: 1112619903}
   throwForce: 12
@@ -1580,6 +1582,8 @@ MonoBehaviour:
   yellowThrowForce: 12
   blueThrowForce: 5
   bouncerThrowForce: 20
+  curverThrowForce: 11
+  homingThrowForce: 7.5
   throwInterval: 2
   warningTime: 0.95
   purpleUnlocked: 0
@@ -1587,6 +1591,8 @@ MonoBehaviour:
   yellowUnlocked: 0
   blueUnlocked: 0
   bouncerUnlocked: 0
+  curverUnlocked: 0
+  homingUnlocked: 0
   explosiveUnlocked: 0
   explosiveChance: 0.2
   explosiveFlightTime: 1.3
@@ -1631,6 +1637,8 @@ MonoBehaviour:
   yellowProjectile: {fileID: 0}
   blueProjectile: {fileID: 0}
   bouncerProjectile: {fileID: 0}
+  curverProjectile: {fileID: 2755783925770746658, guid: 1241c0e8e1298c3498bc731a32a67d55, type: 3}
+  homingProjectile: {fileID: 2755783925770746658, guid: 0c9ec362e28a70e48956e7a059df880a, type: 3}
   player: {fileID: 1772871776}
   throwPoint: {fileID: 470171414}
   throwForce: 12
@@ -1638,6 +1646,8 @@ MonoBehaviour:
   yellowThrowForce: 12
   blueThrowForce: 5
   bouncerThrowForce: 10
+  curverThrowForce: 11
+  homingThrowForce: 7.5
   throwInterval: 2
   warningTime: 0.95
   purpleUnlocked: 0
@@ -1645,6 +1655,8 @@ MonoBehaviour:
   yellowUnlocked: 0
   blueUnlocked: 0
   bouncerUnlocked: 0
+  curverUnlocked: 0
+  homingUnlocked: 0
   explosiveUnlocked: 0
   explosiveChance: 0.2
   explosiveFlightTime: 1.3
@@ -2242,7 +2254,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 7d08d65ffebbad540b9bc5cabe9930db, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Turret
-  projectilePrefab: {fileID: 2755783925770746658, guid: 6dab33d2025eee842bf47478b6963651, type: 3}
+  projectilePrefab: {fileID: 2755783925770746658, guid: c476898db54d76e4986711e35765b6e0, type: 3}
   muzzle: {fileID: 525243032}
   fireInterval: 3.2
   windUpTime: 0.9
@@ -15979,6 +15991,8 @@ MonoBehaviour:
   blueUnlockScore: 75
   bouncerUnlockScore: 125
   explosiveUnlockScore: 150
+  curverUnlockScore: -1
+  homingUnlockScore: -1
   extraThrowersFrom: 100
   extraThrowersUntil: 200
   bossScore: 201
@@ -16102,6 +16116,8 @@ MonoBehaviour:
   yellowProjectile: {fileID: 0}
   blueProjectile: {fileID: 0}
   bouncerProjectile: {fileID: 0}
+  curverProjectile: {fileID: 2755783925770746658, guid: 1241c0e8e1298c3498bc731a32a67d55, type: 3}
+  homingProjectile: {fileID: 2755783925770746658, guid: 0c9ec362e28a70e48956e7a059df880a, type: 3}
   player: {fileID: 1772871776}
   throwPoint: {fileID: 1747468006}
   throwForce: 12
@@ -16109,6 +16125,8 @@ MonoBehaviour:
   yellowThrowForce: 12
   blueThrowForce: 5
   bouncerThrowForce: 10
+  curverThrowForce: 11
+  homingThrowForce: 7.5
   throwInterval: 2
   warningTime: 0.95
   purpleUnlocked: 0
@@ -16116,6 +16134,8 @@ MonoBehaviour:
   yellowUnlocked: 0
   blueUnlocked: 0
   bouncerUnlocked: 0
+  curverUnlocked: 0
+  homingUnlocked: 0
   explosiveUnlocked: 0
   explosiveChance: 0.2
   explosiveFlightTime: 1.3

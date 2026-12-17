@@ -26,6 +26,8 @@ MonoBehaviour:
   blueAt: 80
   bouncerAt: 120
   explosiveAt: 160
+  curverAt: 50
+  homingAt: 120
   turretsAt: -1
   barrierAt: -1
   extraThrowersFrom: -1

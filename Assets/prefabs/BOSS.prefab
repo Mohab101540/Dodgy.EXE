@@ -287,7 +287,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::BossController
   player: {fileID: 0}
   throwPoint: {fileID: 699926656087285813}
-  projectilePrefab: {fileID: 2755783925770746658, guid: 6dab33d2025eee842bf47478b6963651, type: 3}
+  projectilePrefab: {fileID: 2755783925770746658, guid: 8bc8a409998d00a4585e63f28fcc8a8f, type: 3}
   attackInterval: 3.6
   projectileSpeed: 11
   spawnOffset: 1

@@ -27,6 +27,8 @@ public class LevelData : ScriptableObject
     public float blueAt = -1f;
     public float bouncerAt = -1f;
     public float explosiveAt = -1f;
+    public float curverAt = -1f;
+    public float homingAt = -1f;
 
     [Header("Arena unlocks")]
     public float turretsAt = -1f;

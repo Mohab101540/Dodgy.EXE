@@ -1,0 +1,428 @@
+# Builds every projectile look: one model per projectile type per world, and exports them as FBX.
+# Run inside Blender (Text Editor > Run Script) after setting OUT_DIR, or with:
+#   blender -b -P make_projectiles.py -- <models_dir>
+# Each model is about 1 unit across, centred on the origin (the projectile prefab scales it).
+# Pointed models (daggers, rockets, bolts) point to -Y in Blender = +Z (forward) in Unity,
+# so ProjectileSpin can turn them to face where they fly.
+import bpy, math, sys, os
+
+argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+OUT_DIR = argv[0] if argv else globals().get("OUT_DIR", "")
+
+scene = bpy.data.scenes.get("DodgeProjectiles") or bpy.data.scenes.new("DodgeProjectiles")
+for o in list(scene.objects):
+    bpy.data.objects.remove(o, do_unlink=True)
+bpy.context.window.scene = scene
+
+MATS = {}
+def mat(name, rgb, emit=0.0, metal=0.0, rough=0.5):
+    if name in MATS:
+        return MATS[name]
+    m = bpy.data.materials.get(name) or bpy.data.materials.new(name)
+    m.use_nodes = True
+    b = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    b.inputs["Base Color"].default_value = (*rgb, 1)
+    b.inputs["Metallic"].default_value = metal
+    b.inputs["Roughness"].default_value = rough
+    emit *= 0.25  # Unity's importer turns this into strong glow; keep the colours readable
+    b.inputs["Emission Strength"].default_value = emit
+    if emit > 0:
+        b.inputs["Emission Color"].default_value = (*rgb, 1)
+    m.diffuse_color = (*rgb, 1)
+    MATS[name] = m
+    return m
+
+def R(a):
+    return [math.radians(x) for x in a]
+
+def finish(o, parent, material, name):
+    o.name = name
+    o.data.materials.append(material)
+    o.parent = parent
+    for p in o.data.polygons:
+        p.use_smooth = False
+    return o
+
+def box(parent, material, loc, size, rot=(0, 0, 0), name="Box"):
+    bpy.ops.mesh.primitive_cube_add(size=1, location=loc, rotation=R(rot))
+    o = bpy.context.active_object
+    o.scale = size
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    return finish(o, parent, material, name)
+
+def cyl(parent, material, loc, r, depth, rot=(0, 0, 0), verts=10, name="Cyl"):
+    bpy.ops.mesh.primitive_cylinder_add(vertices=verts, radius=r, depth=depth, location=loc, rotation=R(rot))
+    return finish(bpy.context.active_object, parent, material, name)
+
+def sphere(parent, material, loc, r, scale=(1, 1, 1), seg=12, rings=8, name="Sphere"):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=seg, ring_count=rings, radius=r, location=loc)
+    o = bpy.context.active_object
+    o.scale = scale
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    return finish(o, parent, material, name)
+
+def rock(parent, material, loc, r, scale=(1, 1, 1), name="Rock"):
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=r, location=loc)
+    o = bpy.context.active_object
+    o.scale = scale
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    return finish(o, parent, material, name)
+
+def cone(parent, material, loc, r1, r2, depth, rot=(0, 0, 0), verts=8, name="Cone"):
+    bpy.ops.mesh.primitive_cone_add(vertices=verts, radius1=r1, radius2=r2, depth=depth, location=loc, rotation=R(rot))
+    return finish(bpy.context.active_object, parent, material, name)
+
+def torus(parent, material, loc, r, thick, rot=(0, 0, 0), name="Torus"):
+    bpy.ops.mesh.primitive_torus_add(major_radius=r, minor_radius=thick, major_segments=14, minor_segments=6,
+                                     location=loc, rotation=R(rot))
+    return finish(bpy.context.active_object, parent, material, name)
+
+ROOTS = []
+def model(name):
+    bpy.ops.object.empty_add(location=(0, 0, 0))
+    e = bpy.context.active_object
+    e.name = "P_" + name
+    ROOTS.append(e)
+    return e
+
+def spikes(parent, material, r, length, count=8, base=0.08):
+    # Spikes all round a ball.
+    golden = math.pi * (3 - math.sqrt(5))
+    for i in range(count):
+        z = 1 - (i + 0.5) * 2 / count
+        rr = math.sqrt(1 - z * z)
+        a = golden * i
+        d = (math.cos(a) * rr, math.sin(a) * rr, z)
+        loc = tuple(c * (r + length / 2) for c in d)
+        o = cone(parent, material, loc, base, 0.0, length, name="Spike")
+        o.rotation_mode = "QUATERNION"
+        from mathutils import Vector
+        o.rotation_quaternion = Vector((0, 0, 1)).rotation_difference(Vector(d))
+
+# =====================================================================
+# CITY - street junk
+# =====================================================================
+brick = mat("PC_Brick", (0.72, 0.26, 0.18))
+mortar = mat("PC_Mortar", (0.85, 0.82, 0.75))
+steel = mat("PC_Steel", (0.7, 0.72, 0.76), metal=0.9, rough=0.25)
+dark = mat("PC_Dark", (0.08, 0.08, 0.09))
+paintR = mat("PC_PaintRed", (0.9, 0.1, 0.1))
+paintY = mat("PC_PaintYellow", (1.0, 0.85, 0.1), emit=0.6)
+paintB = mat("PC_PaintBlue", (0.15, 0.4, 0.95))
+spark = mat("PC_Spark", (1.0, 0.8, 0.2), emit=5.0)
+redLight = mat("PC_RedLight", (1.0, 0.1, 0.05), emit=4.0)
+white = mat("PC_White", (0.95, 0.95, 0.95))
+tnt = mat("PC_TNT", (0.85, 0.12, 0.08))
+pigeon = mat("PC_Drone", (0.3, 0.32, 0.36), metal=0.5)
+
+m = model("City_Basic")  # brick
+box(m, brick, (0, 0, 0), (1.0, 0.5, 0.45))
+box(m, mortar, (0, 0, 0), (1.02, 0.52, 0.05))
+box(m, mortar, (0.1, 0, 0), (0.05, 0.52, 0.47))
+
+m = model("City_Fast")  # chrome hubcap frisbee
+cyl(m, steel, (0, 0, 0), 0.55, 0.1, verts=14)
+cyl(m, dark, (0, 0, 0.04), 0.2, 0.06, verts=10)
+for i in range(6):
+    a = i / 6 * math.tau
+    box(m, dark, (math.cos(a) * 0.36, math.sin(a) * 0.36, 0.05), (0.18, 0.06, 0.02), rot=(0, 0, math.degrees(a)))
+
+m = model("City_Burst")  # paint can that bursts
+cyl(m, steel, (0, 0, 0), 0.38, 0.75, verts=12)
+cyl(m, paintR, (0, 0, 0.1), 0.39, 0.25, verts=12)
+cyl(m, paintY, (0, 0, -0.15), 0.39, 0.12, verts=12)
+cyl(m, paintB, (0, 0, 0.39), 0.3, 0.04, verts=12)
+torus(m, dark, (0, 0, 0.42), 0.32, 0.03)
+
+m = model("City_Spread")  # firework rocket, nose forward
+cyl(m, paintR, (0, 0, 0), 0.2, 0.75, rot=(90, 0, 0), verts=10)
+cyl(m, paintY, (0, 0.05, 0), 0.205, 0.15, rot=(90, 0, 0), verts=10)
+cone(m, white, (0, -0.5, 0), 0.22, 0.0, 0.3, rot=(90, 0, 0), verts=10)
+cyl(m, steel, (0.12, 0.6, 0), 0.02, 0.6, rot=(90, 0, 0), verts=6)
+cone(m, spark, (0, 0.48, 0), 0.15, 0.0, 0.3, rot=(-90, 0, 0), verts=8)
+
+m = model("City_Big")  # wrecking ball
+sphere(m, dark, (0, 0, 0), 0.5, seg=14, rings=10)
+torus(m, steel, (0, 0, 0.52), 0.1, 0.035, rot=(90, 0, 0))
+box(m, steel, (0, 0, 0.42), (0.16, 0.16, 0.1))
+
+m = model("City_Bouncer")  # car tyre
+torus(m, dark, (0, 0, 0), 0.36, 0.16, rot=(90, 0, 0))
+cyl(m, steel, (0, 0, 0), 0.24, 0.2, rot=(90, 0, 0), verts=10)
+cyl(m, paintY, (0, 0, 0), 0.08, 0.22, rot=(90, 0, 0), verts=8)
+
+m = model("City_Explosive")  # TNT bundle
+for x, z in ((-0.16, 0), (0.16, 0), (0, 0.24)):
+    cyl(m, tnt, (x, 0, z), 0.16, 0.9, rot=(90, 0, 0), verts=10)
+for y in (-0.25, 0.25):
+    box(m, dark, (0, y, 0.08), (0.56, 0.06, 0.5))
+cyl(m, dark, (0, -0.5, 0.25), 0.02, 0.2, verts=6)
+sphere(m, spark, (0, -0.6, 0.25), 0.08, seg=8, rings=5)
+
+m = model("City_Curver")  # spinning stop sign
+cyl(m, paintR, (0, 0, 0), 0.5, 0.06, verts=8)
+box(m, white, (0, 0, 0.035), (0.6, 0.14, 0.02))
+cyl(m, white, (0, 0, -0.035), 0.5, 0.02, verts=8)
+
+m = model("City_Homing")  # RC drone with a red eye, flies nose first
+box(m, pigeon, (0, 0, 0), (0.4, 0.55, 0.16))
+cyl(m, redLight, (0, -0.28, 0), 0.07, 0.04, rot=(90, 0, 0), verts=8)
+for sx in (-1, 1):
+    for sy in (-1, 1):
+        cyl(m, steel, (0.32 * sx, 0.32 * sy, 0.06), 0.03, 0.1, verts=6)
+        cyl(m, paintY, (0.32 * sx, 0.32 * sy, 0.12), 0.2, 0.02, verts=10)
+
+m = model("City_Turret")  # red-light cannon shell
+sphere(m, redLight, (0, 0, 0), 0.38, seg=12, rings=8)
+torus(m, dark, (0, 0, 0), 0.42, 0.06, rot=(90, 0, 0))
+
+m = model("City_Boss")  # crushed junk chunk
+box(m, steel, (0, 0, 0), (0.7, 0.5, 0.4), rot=(10, 20, 30))
+cyl(m, paintR, (0.2, -0.1, 0.15), 0.18, 0.4, rot=(60, 0, 20), verts=8)
+box(m, dark, (-0.25, 0.15, -0.1), (0.3, 0.3, 0.3), rot=(30, 40, 0))
+
+# =====================================================================
+# DESERT - raider weapons
+# =====================================================================
+clay = mat("PD_Clay", (0.75, 0.42, 0.22))
+clayD = mat("PD_ClayDark", (0.5, 0.26, 0.14))
+bronze = mat("PD_Bronze", (0.78, 0.52, 0.2), metal=0.85, rough=0.3)
+blade = mat("PD_Blade", (0.85, 0.87, 0.9), metal=0.9, rough=0.2)
+leather = mat("PD_Leather", (0.35, 0.2, 0.1))
+gem = mat("PD_Gem", (0.2, 0.95, 1.0), emit=3.0)
+straw = mat("PD_Straw", (0.72, 0.58, 0.32), rough=1.0)
+bone = mat("PD_Bone", (0.92, 0.88, 0.78))
+venom = mat("PD_Venom", (0.4, 1.0, 0.2), emit=3.0)
+fuse = mat("PD_Fuse", (1.0, 0.5, 0.1), emit=5.0)
+sandGlow = mat("PD_SandSpirit", (1.0, 0.8, 0.4), emit=3.0)
+
+m = model("Desert_Basic")  # clay pot
+sphere(m, clay, (0, 0, -0.05), 0.4, scale=(1, 1, 0.9), seg=12, rings=8)
+cyl(m, clay, (0, 0, 0.33), 0.15, 0.18, verts=10)
+torus(m, clayD, (0, 0, 0.42), 0.16, 0.04)
+cyl(m, clayD, (0, 0, -0.05), 0.405, 0.08, verts=12)
+
+m = model("Desert_Fast")  # throwing dagger, point forward
+cone(m, blade, (0, -0.25, 0), 0.12, 0.0, 0.6, rot=(90, 0, 0), verts=4)
+box(m, bronze, (0, 0.07, 0), (0.36, 0.05, 0.06))
+cyl(m, leather, (0, 0.25, 0), 0.04, 0.3, rot=(90, 0, 0), verts=6)
+sphere(m, gem, (0, 0.42, 0), 0.06, seg=6, rings=4)
+
+m = model("Desert_Burst")  # scarab egg with a gem
+sphere(m, bronze, (0, 0, 0), 0.4, scale=(0.85, 1, 1.2), seg=12, rings=8)
+box(m, leather, (0, 0, 0), (0.05, 0.85, 0.9))
+sphere(m, gem, (0, -0.33, 0.1), 0.1, seg=8, rings=5)
+
+m = model("Desert_Spread")  # spiked seed pod
+sphere(m, clayD, (0, 0, 0), 0.32, seg=10, rings=7)
+spikes(m, bone, 0.3, 0.3, count=10)
+
+m = model("Desert_Big")  # tumbleweed
+for i, rot in enumerate(((0, 0, 0), (90, 0, 0), (0, 90, 0), (45, 45, 0), (-45, 30, 60), (60, -40, 20))):
+    torus(m, straw, (0, 0, 0), 0.42 - i * 0.02, 0.03, rot=rot)
+
+m = model("Desert_Bouncer")  # bouncing skull
+sphere(m, bone, (0, 0.05, 0.05), 0.38, seg=12, rings=8)
+box(m, bone, (0, -0.1, -0.28), (0.36, 0.3, 0.16))
+for s in (-1, 1):
+    sphere(m, dark, (0.14 * s, -0.3, 0.08), 0.09, seg=8, rings=5)
+cone(m, dark, (0, -0.34, -0.08), 0.06, 0.0, 0.1, rot=(-90, 0, 0), verts=3)
+
+m = model("Desert_Explosive")  # big bomb pot with lit fuse
+sphere(m, clayD, (0, 0, 0), 0.45, seg=12, rings=8)
+cyl(m, bronze, (0, 0, 0), 0.46, 0.1, verts=12)
+cyl(m, leather, (0, 0, 0.5), 0.05, 0.2, verts=6)
+sphere(m, fuse, (0, 0, 0.62), 0.09, seg=8, rings=5)
+
+m = model("Desert_Curver")  # double scimitar boomerang
+for a in (0, 120, 240):
+    box(m, blade, (math.cos(math.radians(a)) * 0.28, math.sin(math.radians(a)) * 0.28, 0), (0.5, 0.12, 0.04), rot=(0, 0, a + 20))
+cyl(m, bronze, (0, 0, 0), 0.12, 0.08, verts=8)
+cyl(m, gem, (0, 0, 0.05), 0.06, 0.03, verts=6)
+
+m = model("Desert_Homing")  # sand spirit, head forward, tail behind
+sphere(m, sandGlow, (0, -0.1, 0), 0.3, seg=10, rings=7)
+cone(m, sandGlow, (0, 0.35, 0), 0.25, 0.0, 0.6, rot=(-90, 0, 0), verts=8)
+for s in (-1, 1):
+    sphere(m, dark, (0.11 * s, -0.36, 0.06), 0.05, seg=6, rings=4)
+
+m = model("Desert_Turret")  # bronze cannonball
+sphere(m, bronze, (0, 0, 0), 0.42, seg=12, rings=8)
+torus(m, clayD, (0, 0, 0), 0.42, 0.04)
+
+m = model("Desert_Boss")  # scorpion venom glob
+sphere(m, venom, (0, 0, 0), 0.38, scale=(1, 1.2, 1), seg=10, rings=7)
+for i in range(4):
+    a = i / 4 * math.tau
+    sphere(m, venom, (math.cos(a) * 0.3, 0.2, math.sin(a) * 0.3), 0.12, seg=6, rings=4)
+
+# =====================================================================
+# SKY BASE - military tech
+# =====================================================================
+plasma = mat("PS_Plasma", (0.2, 0.85, 1.0), emit=4.0)
+armor = mat("PS_Armor", (0.85, 0.88, 0.92), metal=0.5, rough=0.35)
+navy = mat("PS_Navy", (0.12, 0.2, 0.42), metal=0.5)
+orangeG = mat("PS_Orange", (1.0, 0.5, 0.1), emit=4.0)
+redS = mat("PS_Red", (1.0, 0.15, 0.1), emit=4.0)
+tracer = mat("PS_Tracer", (1.0, 0.95, 0.4), emit=5.0)
+
+m = model("Sky_Basic")  # plasma grenade
+sphere(m, plasma, (0, 0, 0), 0.32, seg=12, rings=8)
+torus(m, armor, (0, 0, 0), 0.34, 0.06)
+torus(m, armor, (0, 0, 0), 0.34, 0.06, rot=(90, 0, 0))
+
+m = model("Sky_Fast")  # laser bolt, forward
+cyl(m, plasma, (0, 0, 0), 0.12, 1.0, rot=(90, 0, 0), verts=8)
+sphere(m, plasma, (0, -0.5, 0), 0.12, seg=8, rings=5)
+cyl(m, white, (0, 0, 0), 0.05, 1.05, rot=(90, 0, 0), verts=6)
+
+m = model("Sky_Burst")  # cluster bomblet
+sphere(m, navy, (0, 0, 0), 0.3, seg=10, rings=7)
+for i in range(6):
+    d = ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1))[i]
+    sphere(m, orangeG, tuple(c * 0.3 for c in d), 0.12, seg=8, rings=5)
+
+m = model("Sky_Spread")  # mini missile, forward
+cyl(m, armor, (0, 0, 0), 0.15, 0.7, rot=(90, 0, 0), verts=10)
+cone(m, redS, (0, -0.45, 0), 0.15, 0.0, 0.25, rot=(90, 0, 0), verts=10)
+for a in (0, 90):
+    box(m, navy, (0, 0.3, 0), (0.45, 0.15, 0.03), rot=(0, a, 0))
+cone(m, orangeG, (0, 0.45, 0), 0.12, 0.0, 0.25, rot=(-90, 0, 0), verts=8)
+
+m = model("Sky_Big")  # shield mine
+sphere(m, navy, (0, 0, 0), 0.4, seg=12, rings=8)
+spikes(m, armor, 0.38, 0.18, count=14, base=0.05)
+cyl(m, redS, (0, 0, 0.4), 0.08, 0.04, verts=8)
+torus(m, plasma, (0, 0, 0), 0.43, 0.03)
+
+m = model("Sky_Bouncer")  # energy pinball in a cage
+sphere(m, plasma, (0, 0, 0), 0.3, seg=12, rings=8)
+for rot in ((0, 0, 0), (90, 0, 0), (0, 90, 0)):
+    torus(m, armor, (0, 0, 0), 0.4, 0.035, rot=rot)
+
+m = model("Sky_Explosive")  # big plasma charge
+sphere(m, orangeG, (0, 0, 0), 0.36, seg=12, rings=8)
+for rot in ((0, 0, 0), (90, 0, 0)):
+    torus(m, navy, (0, 0, 0), 0.4, 0.07, rot=rot)
+cyl(m, redS, (0, 0, 0.45), 0.06, 0.1, verts=6)
+
+m = model("Sky_Curver")  # three-blade drone rotor
+cyl(m, navy, (0, 0, 0), 0.12, 0.1, verts=8)
+for a in (0, 120, 240):
+    box(m, armor, (math.cos(math.radians(a)) * 0.3, math.sin(math.radians(a)) * 0.3, 0), (0.5, 0.1, 0.03), rot=(15, 0, a))
+cyl(m, plasma, (0, 0, 0.06), 0.06, 0.02, verts=8)
+
+m = model("Sky_Homing")  # seeker drone, nose forward
+cone(m, armor, (0, 0, 0), 0.3, 0.0, 0.8, rot=(90, 0, 0), verts=3)
+cyl(m, redS, (0, -0.25, 0.06), 0.06, 0.03, verts=8)
+cone(m, plasma, (0, 0.45, 0), 0.12, 0.0, 0.25, rot=(-90, 0, 0), verts=6)
+
+m = model("Sky_Turret")  # twin tracer rounds, forward
+for s in (-1, 1):
+    cyl(m, tracer, (0.15 * s, 0, 0), 0.07, 0.8, rot=(90, 0, 0), verts=6)
+
+m = model("Sky_Boss")  # gunship rocket, forward
+cyl(m, navy, (0, 0, 0), 0.2, 0.8, rot=(90, 0, 0), verts=10)
+cone(m, redS, (0, -0.5, 0), 0.2, 0.0, 0.3, rot=(90, 0, 0), verts=10)
+cyl(m, white, (0, -0.15, 0), 0.205, 0.1, rot=(90, 0, 0), verts=10)
+for a in (45, 135):
+    box(m, armor, (0, 0.32, 0), (0.55, 0.18, 0.03), rot=(0, a, 0))
+cone(m, orangeG, (0, 0.5, 0), 0.15, 0.0, 0.35, rot=(-90, 0, 0), verts=8)
+
+# =====================================================================
+# LAVA CORE - fire and rock
+# =====================================================================
+fire = mat("PL_Fire", (1.0, 0.4, 0.05), emit=4.0)
+fireY = mat("PL_FireCore", (1.0, 0.85, 0.3), emit=5.0)
+basalt = mat("PL_Basalt", (0.14, 0.11, 0.11), rough=0.9)
+obsidian = mat("PL_Obsidian", (0.08, 0.05, 0.1), metal=0.4, rough=0.15)
+hornM = mat("PL_Horn", (0.85, 0.8, 0.7))
+
+m = model("Lava_Basic")  # fireball
+sphere(m, fire, (0, 0, 0), 0.38, seg=10, rings=7)
+sphere(m, fireY, (0, 0, 0), 0.25, seg=8, rings=5)
+for i in range(5):
+    a = i / 5 * math.tau
+    cone(m, fire, (math.cos(a) * 0.3, math.sin(a) * 0.3, 0.1), 0.1, 0.0, 0.25, rot=(0, 0, math.degrees(a)), verts=5)
+
+m = model("Lava_Fast")  # obsidian shard, point forward
+rock(m, obsidian, (0, 0, 0), 0.25, scale=(0.6, 2.2, 0.6))
+box(m, fire, (0, 0, 0), (0.02, 0.8, 0.16))
+
+m = model("Lava_Burst")  # magma egg with cracks
+sphere(m, basalt, (0, 0, 0), 0.38, scale=(0.9, 0.9, 1.2), seg=10, rings=7)
+for rot in ((0, 0, 20), (0, 60, -30), (40, 0, 80)):
+    box(m, fire, (0, 0, 0), (0.06, 0.8, 0.95), rot=rot)
+
+m = model("Lava_Spread")  # spiked lava bomb
+rock(m, basalt, (0, 0, 0), 0.32)
+spikes(m, fire, 0.3, 0.28, count=10)
+
+m = model("Lava_Big")  # molten boulder
+rock(m, basalt, (0, 0, 0), 0.5, scale=(1, 1.1, 0.95))
+for rot in ((0, 0, 0), (90, 30, 0), (0, 90, 45)):
+    box(m, fire, (0, 0, 0), (1.04, 0.04, 0.06), rot=rot)
+
+m = model("Lava_Bouncer")  # magma glob
+sphere(m, fire, (0, 0, 0), 0.4, scale=(1.1, 1.1, 0.85), seg=10, rings=7)
+sphere(m, fireY, (0.1, -0.1, 0.1), 0.18, seg=8, rings=5)
+sphere(m, basalt, (-0.15, 0.1, 0.25), 0.12, seg=6, rings=4)
+
+m = model("Lava_Explosive")  # meteor with a flame tail
+rock(m, basalt, (0, 0, 0), 0.42)
+for rot in ((0, 0, 30), (60, 0, -20)):
+    box(m, fire, (0, 0, 0), (0.86, 0.04, 0.05), rot=rot)
+cone(m, fire, (0, 0, 0.5), 0.3, 0.0, 0.6, verts=8)
+
+m = model("Lava_Curver")  # flaming crescent horn
+for i in range(5):
+    a = math.radians(-70 + i * 35)
+    sphere(m, hornM if i in (0, 4) else fire, (math.cos(a) * 0.35, math.sin(a) * 0.35, 0), 0.14 - abs(i - 2) * 0.03, seg=8, rings=5)
+cyl(m, fireY, (0, 0, 0), 0.08, 0.06, verts=8)
+
+m = model("Lava_Homing")  # fire skull wisp, head forward, flames behind
+sphere(m, fire, (0, -0.1, 0), 0.3, seg=10, rings=7)
+for s in (-1, 1):
+    sphere(m, fireY, (0.11 * s, -0.36, 0.06), 0.06, seg=6, rings=4)
+    cone(m, hornM, (0.18 * s, -0.05, 0.25), 0.05, 0.0, 0.2, rot=(0, 25 * s, 0), verts=5)
+cone(m, fire, (0, 0.38, 0), 0.24, 0.0, 0.6, rot=(-90, 0, 0), verts=8)
+
+m = model("Lava_Turret")  # lava spit, forward
+sphere(m, fire, (0, -0.15, 0), 0.3, seg=10, rings=7)
+cone(m, fireY, (0, 0.3, 0), 0.22, 0.0, 0.6, rot=(-90, 0, 0), verts=8)
+
+m = model("Lava_Boss")  # magma rock with a glowing core
+rock(m, basalt, (0, 0, 0), 0.45)
+sphere(m, fireY, (0, -0.3, 0), 0.18, seg=8, rings=5)
+for rot in ((0, 0, 45), (45, 0, 0)):
+    box(m, fire, (0, 0, 0), (0.92, 0.05, 0.05), rot=rot)
+
+# ---------------- EXPORT ----------------
+def export(root_obj, filename):
+    bpy.ops.object.select_all(action="DESELECT")
+    root_obj.select_set(True)
+    for c in root_obj.children_recursive:
+        c.select_set(True)
+    bpy.ops.export_scene.fbx(
+        filepath=os.path.join(OUT_DIR, filename),
+        use_selection=True,
+        object_types={"EMPTY", "MESH"},
+        apply_scale_options="FBX_SCALE_UNITS",
+        axis_forward="-Z",
+        axis_up="Y",
+        bake_space_transform=True,
+        use_mesh_modifiers=True,
+        mesh_smooth_type="FACE",
+        add_leaf_bones=False,
+    )
+
+# One row per world, one column per type.
+for i, r in enumerate(ROOTS):
+    r.location = ((i % 11) * 1.6, -(i // 11) * 1.8, 0)
+
+if OUT_DIR:
+    for r in ROOTS:
+        loc = r.location.copy()
+        r.location = (0, 0, 0)
+        export(r, r.name + ".fbx")
+        r.location = loc

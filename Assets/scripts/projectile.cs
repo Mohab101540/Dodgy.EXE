@@ -10,7 +10,9 @@ public class Projectile : MonoBehaviour
         Yellow,
         Blue,
         Bouncer,
-        Explosive
+        Explosive,
+        Curver,
+        Homing
     }
 
     public ProjectileType projectileType = ProjectileType.Normal;
@@ -39,6 +41,23 @@ public class Projectile : MonoBehaviour
 
     // Set by the thrower before Start: where the lob lands.
     [HideInInspector] public Vector3 explosiveTarget;
+
+    [Header("Looks")]
+    [Tooltip("The normal model holder; swapped for explosiveLook when this shot becomes an explosive lob.")]
+    public GameObject normalLook;
+    public GameObject explosiveLook;
+
+    [Header("Curver - swings out wide, then arcs back into the player")]
+    public float curveAngle = 32f;
+
+    [Header("Homing - follows the player for a moment, then flies straight")]
+    public float homingTime = 1.4f;
+    public float homingTurnRate = 75f;
+    public float homingStopDistance = 6f;
+
+    private Vector3 curveAcceleration;
+    private float homingTimer;
+    private Transform target;
 
     [Header("Cleanup")]
     public float maxLifetime = 10f;
@@ -75,6 +94,89 @@ public class Projectile : MonoBehaviour
         {
             SetUpExplosive();
         }
+
+        if (projectileType == ProjectileType.Curver)
+        {
+            SetUpCurver();
+        }
+
+        if (projectileType == ProjectileType.Homing)
+        {
+            GameObject player = GameObject.FindWithTag("Player");
+
+            if (player != null)
+                target = player.transform;
+        }
+    }
+
+    void FixedUpdate()
+    {
+        Rigidbody rb = GetComponent<Rigidbody>();
+
+        if (rb == null)
+            return;
+
+        if (projectileType == ProjectileType.Curver)
+        {
+            rb.AddForce(curveAcceleration, ForceMode.Acceleration);
+        }
+
+        if (projectileType == ProjectileType.Homing && target != null && homingTimer < homingTime)
+        {
+            homingTimer += Time.fixedDeltaTime;
+
+            Vector3 toPlayer = target.position - transform.position;
+            Vector3 velocity = rb.linearVelocity;
+
+            // It stops chasing when it gets close (so a late dodge always works)
+            // or once it has flown past the player (so it can't U-turn).
+            if (toPlayer.magnitude < homingStopDistance || Vector3.Dot(toPlayer, velocity) <= 0f)
+            {
+                homingTimer = homingTime;
+                return;
+            }
+
+            Vector3 newDirection =
+                Vector3.RotateTowards(
+                    velocity.normalized,
+                    toPlayer.normalized,
+                    homingTurnRate * Mathf.Deg2Rad * Time.fixedDeltaTime,
+                    0f
+                );
+
+            rb.linearVelocity = newDirection * velocity.magnitude;
+        }
+    }
+
+    // =========================
+    // CURVER - ARC SHOT
+    // =========================
+
+    void SetUpCurver()
+    {
+        Rigidbody rb = GetComponent<Rigidbody>();
+        GameObject player = GameObject.FindWithTag("Player");
+
+        if (rb == null || player == null)
+            return;
+
+        Vector3 aim = rb.linearVelocity;
+        float speed = aim.magnitude;
+
+        if (speed < 0.1f)
+            return;
+
+        // Swing out to a random side...
+        float side = Random.value < 0.5f ? -1f : 1f;
+        Vector3 outward = Quaternion.Euler(0f, curveAngle * side, 0f) * aim;
+        rb.linearVelocity = outward;
+
+        // ...then a steady sideways pull brings it back onto the aim line right at the player.
+        float distance = Vector3.Distance(transform.position, player.transform.position);
+        float time = distance / (speed * Mathf.Cos(curveAngle * Mathf.Deg2Rad));
+        Vector3 sideways = outward - Vector3.Project(outward, aim.normalized);
+
+        curveAcceleration = -sideways * 2f / time;
     }
 
     private void OnDestroy()
@@ -142,6 +244,14 @@ public class Projectile : MonoBehaviour
             rb.useGravity = true;
 
         transform.localScale *= 1.4f;
+
+        if (explosiveLook != null)
+        {
+            if (normalLook != null)
+                normalLook.SetActive(false);
+
+            explosiveLook.SetActive(true);
+        }
 
         Renderer projectileRenderer = GetComponent<Renderer>();
 

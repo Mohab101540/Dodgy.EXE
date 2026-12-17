@@ -100,6 +100,12 @@ public class GameManager : MonoBehaviour
     public float blueUnlockScore = 75f;
     public float bouncerUnlockScore = 125f;
     public float explosiveUnlockScore = 150f;
+    public float curverUnlockScore = -1f;
+    public float homingUnlockScore = -1f;
+
+    // Announced when the curving / homing shots join in, one name per world.
+    private static readonly string[] curverNames = { "STOP SIGNS - THEY CURVE!", "BOOMERANG BLADES!", "ROTOR BLADES - THEY CURVE!", "FIRE HORNS - THEY CURVE!" };
+    private static readonly string[] homingNames = { "DRONES - THEY FOLLOW YOU!", "SAND SPIRITS - THEY FOLLOW YOU!", "SEEKER DRONES!", "FIRE WISPS - THEY FOLLOW YOU!" };
     public float extraThrowersFrom = 100f;
     public float extraThrowersUntil = 200f;
     public float bossScore = 201f;
@@ -270,6 +276,18 @@ public class GameManager : MonoBehaviour
                 mainThrower.UnlockExplosive();
                 ShowMilestone("EXPLOSIVES! WATCH THE RED CIRCLES");
             }
+
+            if (Reached(curverUnlockScore) && !mainThrower.curverUnlocked)
+            {
+                mainThrower.UnlockCurver();
+                ShowMilestone(curverNames[Mathf.Clamp(WorldModels.CurrentWorld, 0, 3)]);
+            }
+
+            if (Reached(homingUnlockScore) && !mainThrower.homingUnlocked)
+            {
+                mainThrower.UnlockHoming();
+                ShowMilestone(homingNames[Mathf.Clamp(WorldModels.CurrentWorld, 0, 3)]);
+            }
         }
 
         // =========================================
@@ -399,6 +417,8 @@ public class GameManager : MonoBehaviour
         blueUnlockScore = level.blueAt;
         bouncerUnlockScore = level.bouncerAt;
         explosiveUnlockScore = level.explosiveAt;
+        curverUnlockScore = level.curverAt;
+        homingUnlockScore = level.homingAt;
         turretUnlockScore = level.turretsAt;
         barrierUnlockScore = level.barrierAt;
         extraThrowersFrom = level.extraThrowersFrom;

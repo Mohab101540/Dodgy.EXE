@@ -22,6 +22,8 @@ public class Thrower : MonoBehaviour
     public GameObject yellowProjectile;
     public GameObject blueProjectile;
     public GameObject bouncerProjectile;
+    public GameObject curverProjectile;
+    public GameObject homingProjectile;
 
     public Transform player;
     public Transform throwPoint;
@@ -32,6 +34,8 @@ public class Thrower : MonoBehaviour
     public float yellowThrowForce = 12f;
     public float blueThrowForce = 5f;
     public float bouncerThrowForce = 10f;
+    public float curverThrowForce = 11f;
+    public float homingThrowForce = 7.5f;
 
     public float throwInterval = 2.5f;
     public float warningTime = 0.7f;
@@ -42,6 +46,8 @@ public class Thrower : MonoBehaviour
     public bool yellowUnlocked = false;
     public bool blueUnlocked = false;
     public bool bouncerUnlocked = false;
+    public bool curverUnlocked = false;
+    public bool homingUnlocked = false;
 
     [Header("Explosive Lob")]
     public bool explosiveUnlocked = false;
@@ -204,6 +210,23 @@ public class Thrower : MonoBehaviour
             }
         }
 
+        // The main thrower sometimes mixes in the special shots once they are unlocked.
+        if (throwerType == ThrowerType.Main)
+        {
+            float roll = Random.value;
+
+            if (homingUnlocked && homingProjectile != null && roll < 0.12f)
+            {
+                projectileToThrow = homingProjectile;
+                force = homingThrowForce;
+            }
+            else if (curverUnlocked && curverProjectile != null && roll < 0.27f)
+            {
+                projectileToThrow = curverProjectile;
+                force = curverThrowForce;
+            }
+        }
+
         if (projectileToThrow == null)
         {
             Debug.LogError(gameObject.name + " has no projectile assigned!");
@@ -299,6 +322,16 @@ public class Thrower : MonoBehaviour
     {
         bouncerUnlocked = true;
         Debug.Log("BOUNCER PROJECTILE UNLOCKED!");
+    }
+
+    public void UnlockCurver()
+    {
+        curverUnlocked = true;
+    }
+
+    public void UnlockHoming()
+    {
+        homingUnlocked = true;
     }
 
     public void StopThrowing()
