@@ -16,6 +16,7 @@ public class PlayerMovement : MonoBehaviour
     public Button jumpButton; // The FLIP button under GameUI
     [Tooltip("How far (as a fraction of screen width) a finger must slide to start moving.")]
     public float swipeThreshold = 0.03f;
+    [HideInInspector] public float externalPush; // Sideways speed from wind events (HazardSpawner)
 
     private int moveTouchId = -1;
     private Vector2 touchStartPosition;
@@ -149,7 +150,7 @@ public class PlayerMovement : MonoBehaviour
         // Driving velocity keeps wall/projectile collisions in the physics engine
         // and leaves vertical velocity alone for the jump.
         rb.linearVelocity = new Vector3(
-            horizontal * moveSpeed,
+            horizontal * moveSpeed + externalPush,
             rb.linearVelocity.y,
             0f
         );

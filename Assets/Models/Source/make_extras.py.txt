@@ -1,0 +1,322 @@
+# Builds the hazard models (car, bomber plane, bomb) and the shop skins (Robot, Ninja, Astronaut)
+# and exports them as FBX next to the other models. Same style and export settings as make_models.
+# Run inside Blender (Text Editor > Run Script) after setting OUT_DIR, or with:
+#   blender -b -P make_extras.py -- <models_dir>
+import bpy, math, sys, os
+
+argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+OUT_DIR = argv[0] if argv else globals().get("OUT_DIR", "")
+
+# Work in a separate scene so an open file is left alone.
+scene = bpy.data.scenes.get("DodgeExtras") or bpy.data.scenes.new("DodgeExtras")
+for o in list(scene.objects):
+    bpy.data.objects.remove(o, do_unlink=True)
+bpy.context.window.scene = scene
+
+MATS = {}
+def mat(name, rgb, emit=0.0, metal=0.0, rough=0.6):
+    if name in MATS:
+        return MATS[name]
+    m = bpy.data.materials.get(name) or bpy.data.materials.new(name)
+    m.use_nodes = True
+    b = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    b.inputs["Base Color"].default_value = (*rgb, 1)
+    b.inputs["Metallic"].default_value = metal
+    b.inputs["Roughness"].default_value = rough
+    if emit > 0:
+        b.inputs["Emission Color"].default_value = (*rgb, 1)
+        b.inputs["Emission Strength"].default_value = emit
+    m.diffuse_color = (*rgb, 1)
+    MATS[name] = m
+    return m
+
+def finish(obj, parent, material, bevel=0.0):
+    obj.data.materials.append(material)
+    obj.parent = parent
+    if bevel > 0:
+        mod = obj.modifiers.new("Bevel", "BEVEL")
+        mod.width = bevel
+        mod.segments = 1
+        mod.limit_method = "ANGLE"
+    for p in obj.data.polygons:
+        p.use_smooth = False
+    return obj
+
+def box(name, parent, material, loc, size, rot=(0, 0, 0), bevel=0.02):
+    bpy.ops.mesh.primitive_cube_add(size=1, location=loc, rotation=[math.radians(r) for r in rot])
+    o = bpy.context.active_object
+    o.name = name
+    o.scale = size
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    return finish(o, parent, material, bevel)
+
+def cyl(name, parent, material, loc, r, depth, rot=(0, 0, 0), verts=10, bevel=0.0):
+    bpy.ops.mesh.primitive_cylinder_add(vertices=verts, radius=r, depth=depth, location=loc,
+                                        rotation=[math.radians(a) for a in rot])
+    o = bpy.context.active_object
+    o.name = name
+    return finish(o, parent, material, bevel)
+
+def sphere(name, parent, material, loc, r, scale=(1, 1, 1), seg=12, rings=8):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=seg, ring_count=rings, radius=r, location=loc)
+    o = bpy.context.active_object
+    o.name = name
+    o.scale = scale
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    return finish(o, parent, material)
+
+def cone(name, parent, material, loc, r1, r2, depth, rot=(0, 0, 0), verts=8):
+    bpy.ops.mesh.primitive_cone_add(vertices=verts, radius1=r1, radius2=r2, depth=depth, location=loc,
+                                    rotation=[math.radians(a) for a in rot])
+    o = bpy.context.active_object
+    o.name = name
+    return finish(o, parent, material)
+
+def root(name):
+    bpy.ops.object.empty_add(location=(0, 0, 0))
+    e = bpy.context.active_object
+    e.name = name
+    return e
+
+# Front of every model faces -Y (Blender front view) = +Z forward in Unity.
+
+# ---------------- CAR (2.8 m long, wheels on the ground) ----------------
+C = root("CarModel")
+paint = mat("Car_Paint", (0.85, 0.12, 0.1), metal=0.3, rough=0.35)
+tyre = mat("Car_Tyre", (0.06, 0.06, 0.07))
+glass = mat("Car_Glass", (0.35, 0.6, 0.85), metal=0.2, rough=0.1)
+lamp = mat("Car_Lamp", (1.0, 0.95, 0.6), emit=3.0)
+tail = mat("Car_Tail", (1.0, 0.1, 0.05), emit=2.0)
+trim = mat("Car_Trim", (0.15, 0.15, 0.17), metal=0.5, rough=0.4)
+
+box("Body", C, paint, (0, 0, 0.5), (1.4, 2.8, 0.5), bevel=0.06)
+box("Cabin", C, paint, (0, 0.2, 0.95), (1.25, 1.4, 0.45), bevel=0.06)
+box("Windshield", C, glass, (0, -0.52, 0.95), (1.15, 0.04, 0.36), rot=(-25, 0, 0), bevel=0.0)
+box("RearWindow", C, glass, (0, 0.92, 0.95), (1.15, 0.04, 0.34), rot=(25, 0, 0), bevel=0.0)
+for side in (-1, 1):
+    box("SideWindow", C, glass, (0.63 * side, 0.2, 0.97), (0.02, 1.1, 0.3), bevel=0.0)
+    box("Headlight", C, lamp, (0.48 * side, -1.41, 0.55), (0.3, 0.03, 0.14), bevel=0.0)
+    box("Taillight", C, tail, (0.5 * side, 1.41, 0.58), (0.26, 0.03, 0.1), bevel=0.0)
+    for y in (-0.9, 0.9):
+        cyl("Wheel", C, tyre, (0.66 * side, y, 0.3), 0.3, 0.24, rot=(0, 90, 0), verts=12)
+        cyl("Hubcap", C, trim, (0.79 * side, y, 0.3), 0.14, 0.02, rot=(0, 90, 0), verts=8)
+box("Bumper", C, trim, (0, -1.43, 0.33), (1.42, 0.08, 0.14), bevel=0.0)
+box("RearBumper", C, trim, (0, 1.43, 0.33), (1.42, 0.08, 0.14), bevel=0.0)
+box("Grille", C, trim, (0, -1.41, 0.45), (0.5, 0.03, 0.12), bevel=0.0)
+
+# ---------------- BOMBER PLANE (about 4 m long) ----------------
+PL = root("PlaneModel")
+olive = mat("Plane_Body", (0.33, 0.4, 0.22), rough=0.5)
+belly = mat("Plane_Belly", (0.55, 0.6, 0.5), rough=0.5)
+dark = mat("Plane_Dark", (0.1, 0.1, 0.12), metal=0.5, rough=0.4)
+cockpit = mat("Plane_Glass", (0.4, 0.75, 0.95), metal=0.2, rough=0.1)
+star = mat("Plane_Mark", (0.95, 0.85, 0.2), emit=0.5)
+
+cyl("Fuselage", PL, olive, (0, 0, 0), 0.38, 3.4, rot=(90, 0, 0), verts=10, bevel=0.0)
+cone("Nose", PL, olive, (0, -1.95, 0), 0.38, 0.18, 0.5, rot=(90, 0, 0), verts=10)
+cone("TailCone", PL, olive, (0, 1.95, 0.05), 0.38, 0.12, 0.6, rot=(-90, 0, 0), verts=10)
+box("Belly", PL, belly, (0, 0, -0.3), (0.5, 2.6, 0.12), bevel=0.02)
+sphere("Cockpit", PL, cockpit, (0, -1.05, 0.3), 0.3, scale=(0.9, 1.5, 0.7), seg=10, rings=6)
+box("Wing", PL, olive, (0, -0.2, -0.05), (4.6, 0.9, 0.1), bevel=0.03)
+box("TailWing", PL, olive, (0, 1.95, 0.1), (1.7, 0.45, 0.07), bevel=0.02)
+box("Fin", PL, olive, (0, 2.0, 0.45), (0.07, 0.5, 0.7), bevel=0.02)
+for side in (-1, 1):
+    cyl("Engine", PL, dark, (1.2 * side, -0.55, -0.12), 0.2, 0.8, rot=(90, 0, 0), verts=10)
+    cyl("Prop", PL, dark, (1.2 * side, -0.98, -0.12), 0.05, 0.08, rot=(90, 0, 0), verts=8)
+    box("Blade", PL, dark, (1.2 * side, -1.0, -0.12), (0.9, 0.03, 0.09), rot=(0, 30 * side, 0), bevel=0.0)
+    cyl("Roundel", PL, star, (1.75 * side, -0.2, 0.0), 0.22, 0.02, verts=10)
+box("BombBay", PL, dark, (0, 0.1, -0.38), (0.36, 0.9, 0.06), bevel=0.0)
+
+# ---------------- BOMB (0.75 m, nose pointing down) ----------------
+BO = root("BombModel")
+casing = mat("Bomb_Casing", (0.12, 0.12, 0.14), metal=0.5, rough=0.4)
+band = mat("Bomb_Band", (1.0, 0.25, 0.05), emit=1.5)
+sphere("Casing", BO, casing, (0, 0, 0.3), 0.22, scale=(1, 1, 1.6), seg=10, rings=8)
+cyl("Band", BO, band, (0, 0, 0.36), 0.225, 0.06, verts=10)
+for a in (0, 90):
+    box("Fin", BO, casing, (0, 0, 0.72), (0.5, 0.03, 0.2), rot=(0, 0, a), bevel=0.0)
+cyl("FinRing", BO, band, (0, 0, 0.75), 0.2, 0.05, verts=10)
+
+# ---------------- SKINS (1.8 m, feet at 0, same proportions as PlayerModel) ----------------
+def body(R, suit, dark, skin, shoe, accent):
+    for side in (-1, 1):
+        box("Leg", R, dark, (0.13 * side, 0, 0.47), (0.17, 0.2, 0.62))
+        box("Shoe", R, shoe, (0.13 * side, -0.04, 0.08), (0.2, 0.32, 0.16))
+        sphere("Shoulder", R, suit, (0.33 * side, 0, 1.33), 0.11)
+        cyl("Arm", R, suit, (0.35 * side, 0, 1.08), 0.075, 0.46, verts=8)
+        sphere("Hand", R, skin, (0.35 * side, 0, 0.82), 0.075, seg=8, rings=6)
+    box("Hips", R, dark, (0, 0, 0.8), (0.44, 0.24, 0.14))
+    box("Torso", R, suit, (0, 0, 1.12), (0.52, 0.3, 0.52), bevel=0.05)
+    box("Belt", R, accent, (0, 0, 0.88), (0.5, 0.31, 0.06), bevel=0.0)
+    cyl("Neck", R, skin, (0, 0, 1.42), 0.07, 0.1, verts=8)
+
+# Robot: boxy metal body, square head, glowing eyes and an antenna.
+RB = root("Skin_Robot")
+steel = mat("Robot_Steel", (0.62, 0.66, 0.72), metal=0.8, rough=0.3)
+gun = mat("Robot_Dark", (0.18, 0.2, 0.24), metal=0.6, rough=0.4)
+glow = mat("Robot_Glow", (0.2, 1.0, 0.4), emit=3.0)
+body(RB, steel, gun, gun, gun, glow)
+box("ChestPanel", RB, gun, (0, -0.152, 1.14), (0.3, 0.02, 0.24), bevel=0.0)
+box("ChestLight", RB, glow, (0, -0.165, 1.18), (0.18, 0.02, 0.05), bevel=0.0)
+box("Head", RB, steel, (0, 0, 1.62), (0.36, 0.32, 0.3), bevel=0.04)
+for side in (-1, 1):
+    box("Eye", RB, glow, (0.08 * side, -0.165, 1.64), (0.08, 0.02, 0.05), bevel=0.0)
+    cyl("Bolt", RB, gun, (0.19 * side, 0, 1.62), 0.05, 0.04, rot=(0, 90, 0), verts=8)
+box("Mouth", RB, gun, (0, -0.165, 1.54), (0.18, 0.02, 0.03), bevel=0.0)
+cyl("Antenna", RB, gun, (0, 0, 1.85), 0.015, 0.2, verts=6)
+sphere("AntennaTip", RB, glow, (0, 0, 1.96), 0.04, seg=8, rings=6)
+
+# Ninja: black suit, red sash and headband, only the eyes showing.
+NJ = root("Skin_Ninja")
+cloth = mat("Ninja_Cloth", (0.07, 0.07, 0.09))
+red = mat("Ninja_Red", (0.85, 0.08, 0.1))
+nskin = mat("Ninja_Skin", (0.95, 0.72, 0.55))
+blade = mat("Ninja_Blade", (0.8, 0.82, 0.86), metal=0.9, rough=0.2)
+body(NJ, cloth, cloth, cloth, cloth, red)
+box("Sash", NJ, red, (0, 0.17, 0.82), (0.1, 0.04, 0.3), rot=(0, 15, 0), bevel=0.0)
+sphere("Head", NJ, cloth, (0, 0, 1.6), 0.19, scale=(1, 1, 1.05))
+box("EyeSlit", NJ, nskin, (0, -0.165, 1.62), (0.26, 0.05, 0.06), bevel=0.0)
+cyl("Headband", NJ, red, (0, 0, 1.69), 0.2, 0.06, verts=12)
+box("BandTail", NJ, red, (0.06, 0.24, 1.66), (0.05, 0.2, 0.04), rot=(20, 0, 15), bevel=0.0)
+box("Sword", NJ, blade, (0.12, 0.2, 1.15), (0.04, 0.03, 0.8), rot=(0, 35, 0), bevel=0.0)
+box("Hilt", NJ, red, (-0.13, 0.2, 1.5), (0.05, 0.05, 0.2), rot=(0, 35, 0), bevel=0.0)
+
+# Astronaut: white suit, big round helmet with a gold visor and a life-support pack.
+AS = root("Skin_Astronaut")
+white = mat("Astro_White", (0.92, 0.93, 0.95), rough=0.5)
+grey = mat("Astro_Grey", (0.45, 0.47, 0.52), rough=0.5)
+gold = mat("Astro_Visor", (1.0, 0.72, 0.2), metal=0.9, rough=0.15)
+orange = mat("Astro_Patch", (1.0, 0.45, 0.05), emit=0.4)
+body(AS, white, white, grey, grey, grey)
+sphere("Helmet", AS, white, (0, 0, 1.62), 0.25, seg=14, rings=10)
+sphere("Visor", AS, gold, (0, -0.1, 1.62), 0.19, scale=(1, 0.8, 0.8), seg=12, rings=8)
+box("Pack", AS, white, (0, 0.24, 1.12), (0.44, 0.2, 0.5), bevel=0.05)
+box("PackVent", AS, grey, (0, 0.345, 1.04), (0.3, 0.02, 0.18), bevel=0.0)
+box("Patch", AS, orange, (0.14, -0.152, 1.24), (0.1, 0.02, 0.08), bevel=0.0)
+box("ChestBox", AS, grey, (0, -0.17, 1.08), (0.24, 0.06, 0.14), bevel=0.01)
+
+# ---------------- WORLD ENVIRONMENTS (floor top at 0; arena is x/y -10..10) ----------------
+# Unity's camera sits at +Y (Blender) looking towards -Y, so tall props go at the back (-Y) and sides.
+import random
+random.seed(7)
+
+def floor(R, material, size=24.0):
+    return box("Floor", R, material, (0, 0, -0.25), (size, size, 0.5), bevel=0.0)
+
+# City: asphalt street with lane markings, pavements and a skyline.
+CI = root("Env_City")
+asphalt = mat("City_Asphalt", (0.16, 0.16, 0.18), rough=0.9)
+line = mat("City_Line", (0.95, 0.85, 0.3), emit=0.3)
+kerb = mat("City_Kerb", (0.55, 0.55, 0.58))
+bld = [mat("City_Building1", (0.45, 0.5, 0.6)), mat("City_Building2", (0.62, 0.52, 0.45)),
+       mat("City_Building3", (0.35, 0.4, 0.48))]
+win = mat("City_Window", (1.0, 0.85, 0.45), emit=1.5)
+pole = mat("City_Pole", (0.2, 0.2, 0.22), metal=0.6)
+floor(CI, asphalt)
+for x in range(-10, 11, 3):
+    box("LaneDash", CI, line, (x, 0, 0.01), (1.4, 0.18, 0.02), bevel=0.0)
+for y in (-11.5, 11.5):
+    box("Pavement", CI, kerb, (0, y, 0.1), (24, 1.0, 0.2), bevel=0.0)
+for i in range(16):
+    side = i % 3
+    if side == 0:
+        x, y = random.uniform(-26, 26), random.uniform(-34, -16)
+    else:
+        x, y = (1 if side == 1 else -1) * random.uniform(15, 26), random.uniform(-16, 8)
+    w, d, h = random.uniform(3, 6), random.uniform(3, 6), random.uniform(6, 18)
+    box("Building", CI, bld[i % 3], (x, y, h / 2), (w, d, h), bevel=0.0)
+    for z in range(2, int(h) - 1, 2):
+        box("Windows", CI, win, (x, y + d / 2 + 0.01, z), (w * 0.8, 0.02, 0.5), bevel=0.0)
+        box("Windows", CI, win, (x, y - d / 2 - 0.01, z), (w * 0.8, 0.02, 0.5), bevel=0.0)
+for x in (-11.5, 11.5):
+    for y in (-8, 0, 8):
+        cyl("Lamppost", CI, pole, (x, y, 2.0), 0.08, 4.0, verts=6)
+        sphere("Lamp", CI, win, (x, y, 4.1), 0.22, seg=8, rings=6)
+
+# Desert: sand, dunes, cacti, rocks and far mesas.
+DE = root("Env_Desert")
+sand = mat("Desert_Sand", (0.86, 0.7, 0.45), rough=1.0)
+dune = mat("Desert_Dune", (0.8, 0.6, 0.36), rough=1.0)
+cactus = mat("Desert_Cactus", (0.3, 0.55, 0.25))
+rock = mat("Desert_Rock", (0.6, 0.38, 0.25))
+floor(DE, sand, 30)
+for i in range(14):
+    x = random.choice((-1, 1)) * random.uniform(13, 30) if i % 2 else random.uniform(-30, 30)
+    y = random.uniform(-30, 6) if i % 2 else random.uniform(-32, -14)
+    sphere("Dune", DE, dune, (x, y, -0.5), random.uniform(3, 6), scale=(1.6, 1.0, 0.45), seg=10, rings=6)
+for i in range(10):
+    x = random.choice((-1, 1)) * random.uniform(12, 22)
+    y = random.uniform(-22, 8)
+    h = random.uniform(1.6, 3.2)
+    cyl("Cactus", DE, cactus, (x, y, h / 2), 0.22, h, verts=8)
+    cyl("CactusArm", DE, cactus, (x + 0.35, y, h * 0.6), 0.14, 0.7, rot=(0, 90, 0), verts=6)
+    cyl("CactusTip", DE, cactus, (x + 0.65, y, h * 0.6 + 0.3), 0.14, 0.6, verts=6)
+for i in range(12):
+    x, y = random.uniform(-14, 14), random.uniform(-16, -12) if i % 2 else random.uniform(12, 14)
+    x = x if i % 2 else random.choice((-1, 1)) * random.uniform(11.5, 14)
+    sphere("Rock", DE, rock, (x, y, 0.2), random.uniform(0.4, 1.0), scale=(1.2, 1.0, 0.7), seg=6, rings=4)
+for x in (-30, -12, 10, 28):
+    h = random.uniform(6, 10)
+    box("Mesa", DE, rock, (x, -42, h / 2), (random.uniform(8, 14), 6, h), bevel=0.3)
+
+# Sky Base: a metal deck high in the clouds, with railings, beacons and clouds below.
+SK = root("Env_SkyBase")
+deck = mat("Sky_Deck", (0.42, 0.46, 0.52), metal=0.6, rough=0.4)
+seam = mat("Sky_Seam", (0.25, 0.28, 0.32), metal=0.6)
+stripe = mat("Sky_Hazard", (1.0, 0.75, 0.1), emit=0.4)
+cloud = mat("Sky_Cloud", (0.96, 0.97, 1.0), rough=1.0)
+beacon = mat("Sky_Beacon", (0.2, 0.8, 1.0), emit=3.0)
+floor(SK, deck)
+box("Underside", SK, seam, (0, 0, -1.2), (20, 20, 1.5), bevel=0.0)
+for v in range(-9, 10, 3):
+    box("SeamX", SK, seam, (v, 0, 0.01), (0.08, 24, 0.02), bevel=0.0)
+    box("SeamY", SK, seam, (0, v, 0.01), (24, 0.08, 0.02), bevel=0.0)
+for s in (-1, 1):
+    box("EdgeStripe", SK, stripe, (11.6 * s, 0, 0.02), (0.6, 24, 0.04), bevel=0.0)
+    box("Rail", SK, seam, (11.9 * s, 0, 1.0), (0.1, 24, 0.1), bevel=0.0)
+    for y in range(-11, 12, 4):
+        cyl("RailPost", SK, seam, (11.9 * s, y, 0.5), 0.06, 1.0, verts=6)
+    cyl("Tower", SK, deck, (11.5 * s, -11.5, 3.0), 0.5, 6.0, verts=8)
+    sphere("Beacon", SK, beacon, (11.5 * s, -11.5, 6.2), 0.35, seg=8, rings=6)
+for i in range(22):
+    x = random.uniform(-40, 40)
+    y = random.uniform(-45, 20)
+    if abs(x) < 14 and y > -14:
+        continue
+    for k in range(3):
+        sphere("Cloud", SK, cloud, (x + k * 1.6, y + random.uniform(-1, 1), random.uniform(-9, -3)),
+               random.uniform(1.6, 2.8), scale=(1.4, 1.0, 0.6), seg=8, rings=5)
+
+# ---------------- EXPORT ----------------
+def export(root_obj, filename):
+    bpy.ops.object.select_all(action="DESELECT")
+    root_obj.select_set(True)
+    for c in root_obj.children_recursive:
+        c.select_set(True)
+    bpy.ops.export_scene.fbx(
+        filepath=os.path.join(OUT_DIR, filename),
+        use_selection=True,
+        object_types={"EMPTY", "MESH"},
+        apply_scale_options="FBX_SCALE_UNITS",
+        axis_forward="-Z",
+        axis_up="Y",
+        bake_space_transform=True,
+        use_mesh_modifiers=True,
+        mesh_smooth_type="FACE",
+        add_leaf_bones=False,
+    )
+
+# Spread them out so they can be looked at side by side (environments go far away).
+for i, r in enumerate((C, PL, BO, RB, NJ, AS)):
+    r.location.x = i * 5 - 12
+for i, r in enumerate((CI, DE, SK)):
+    r.location = (i * 100 - 100, 100, 0)
+
+if OUT_DIR:
+    for r, f in ((C, "Hazard_Car.fbx"), (PL, "Hazard_Plane.fbx"), (BO, "Hazard_Bomb.fbx"),
+                 (RB, "Skin_Robot.fbx"), (NJ, "Skin_Ninja.fbx"), (AS, "Skin_Astronaut.fbx"),
+                 (CI, "Env_City.fbx"), (DE, "Env_Desert.fbx"), (SK, "Env_SkyBase.fbx")):
+        loc = r.location.copy()
+        r.location = (0, 0, 0)
+        export(r, f)
+        r.location = loc

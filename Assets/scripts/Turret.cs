@@ -10,15 +10,23 @@ public class Turret : MonoBehaviour
     public float turnSpeed = 120f;
     public float muzzleHeight = 1f;
     public Color windUpColor = Color.red;
+    [Tooltip("Seconds to rise out of the floor when it appears; it doesn't fire until it's up.")]
+    public float riseTime = 1.2f;
+    public float riseDepth = 2.5f;
 
     private Transform player;
     private float timer;
     private bool stopped = false;
     private Renderer[] renderers;
     private Color[] baseColors;
+    private float restY;
+    private float age;
 
     void Start()
     {
+        restY = transform.position.y;
+        transform.position += Vector3.down * riseDepth;
+
         PlayerMovement playerMovement =
             FindFirstObjectByType<PlayerMovement>();
 
@@ -39,6 +47,15 @@ public class Turret : MonoBehaviour
     {
         if (stopped || player == null || projectilePrefab == null)
             return;
+
+        if (age < riseTime)
+        {
+            age += Time.deltaTime;
+            Vector3 p = transform.position;
+            p.y = restY - riseDepth * (1f - Mathf.Clamp01(age / riseTime));
+            transform.position = p;
+            return;
+        }
 
         Vector3 toPlayer = player.position - transform.position;
         toPlayer.y = 0f;

@@ -50,13 +50,63 @@ public class GameManager : MonoBehaviour
     public float collectibleValue = 25f;
     public GameObject collectiblePrefab; // Assets/prefabs/Collectible
 
-    [Header("Progression (score)")]
+    [Header("Levels")]
+    [Tooltip("Every level in play order. The chosen level's values replace the progression fields below.")]
+    public LevelData[] levels;
+    public HazardSpawner hazards;
+    public Light sun;
+    [Tooltip("One look per world (LevelData.world picks one): lighting, fog and sky colours.")]
+    public WorldLook[] worlds;
+
+    [System.Serializable]
+    public class WorldLook
+    {
+        public string name;
+        public GameObject environment; // Floor, scenery and sky for this world
+        public bool useFog = true;
+        public Color sunColor = Color.white;
+        public float sunIntensity = 1f;
+        public Color ambient = Color.gray;
+        public Color fog = Color.gray;
+        public Color sky = Color.gray;
+
+        public void Apply(Light sun)
+        {
+            if (sun != null)
+            {
+                sun.color = sunColor;
+                sun.intensity = sunIntensity;
+            }
+
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
+            RenderSettings.ambientLight = ambient;
+            RenderSettings.fog = useFog;
+            RenderSettings.fogMode = FogMode.Linear;
+            RenderSettings.fogStartDistance = 30f;
+            RenderSettings.fogEndDistance = 90f;
+            RenderSettings.fogColor = fog;
+
+            if (Camera.main != null)
+            {
+                Camera.main.clearFlags = CameraClearFlags.SolidColor;
+                Camera.main.backgroundColor = sky;
+            }
+        }
+    }
+
+    [Header("Progression (score, -1 = never)")]
+    public float purpleUnlockScore = 50f;
+    public float redUnlockScore = 100f;
     public float blueUnlockScore = 75f;
     public float bouncerUnlockScore = 125f;
     public float explosiveUnlockScore = 150f;
+    public float extraThrowersFrom = 100f;
+    public float extraThrowersUntil = 200f;
     public float bossScore = 201f;
     public float bossPhaseTwoScore = 276f;
     public float winScore = 351f;
+    public float throwIntervalStart = 2.6f;
+    public float throwIntervalMin = 1.2f;
 
     [Header("Turrets")]
     // The two Turret objects in the Hierarchy. Their Turret component starts disabled
@@ -77,7 +127,10 @@ public class GameManager : MonoBehaviour
     private bool extraThrowersDone = false;
 
     private bool bossActive = false;
+    private bool bossDone = false;
     private bool bossPhaseTwo = false;
+    private LevelData level;
+    private int levelIndex;
     private GameObject currentBoss;
 
     private MenuManager menu;
@@ -100,8 +153,21 @@ public class GameManager : MonoBehaviour
 
         playerMovement = FindFirstObjectByType<PlayerMovement>();
 
+        ApplyLevel();
+
+        // Turrets are hidden until the level calls them in (they rise out of the floor).
+        foreach (Turret turret in turrets)
+        {
+            if (turret != null)
+                turret.gameObject.SetActive(false);
+        }
+
         if (goalText != null)
-            goalText.text = "Survive the boss - reach " + Mathf.FloorToInt(winScore);
+        {
+            string prefix = level != null ? "Level " + level.levelName + ": " : "";
+            goalText.text = prefix + (bossScore >= 0f ? "Survive the boss - reach " : "Survive - reach ")
+                + Mathf.FloorToInt(winScore);
+        }
 
         if (controlsHintText != null)
         {
@@ -171,54 +237,34 @@ public class GameManager : MonoBehaviour
 
         if (mainThrower != null)
         {
-            int difficultyLevel =
-                Mathf.FloorToInt(score / 100f);
-
-            float newInterval =
-                Mathf.Max(
-                    0.7f,
-                    2.5f - difficultyLevel * 0.5f
-                );
-
+            // Throws speed up smoothly over the level instead of jumping every 100 points.
             mainThrower.throwInterval =
-                newInterval;
+                Mathf.Lerp(throwIntervalStart, throwIntervalMin, score / winScore);
 
-            // Purple unlock at 50.
-            if (score >= 50f && !purpleUnlocked)
+            if (Reached(purpleUnlockScore) && !purpleUnlocked)
             {
                 purpleUnlocked = true;
-
                 mainThrower.UnlockPurple();
-
-                Debug.Log(
-                    "PURPLE PROJECTILE UNLOCKED!"
-                );
             }
 
-            // Red unlock at 100.
-            if (score >= 100f && !redUnlocked)
+            if (Reached(redUnlockScore) && !redUnlocked)
             {
                 redUnlocked = true;
-
                 mainThrower.UnlockRed();
-
-                Debug.Log(
-                    "RED PROJECTILE UNLOCKED!"
-                );
             }
 
-            if (score >= blueUnlockScore && !mainThrower.blueUnlocked)
+            if (Reached(blueUnlockScore) && !mainThrower.blueUnlocked)
             {
                 mainThrower.UnlockBlue();
             }
 
-            if (score >= bouncerUnlockScore && !mainThrower.bouncerUnlocked)
+            if (Reached(bouncerUnlockScore) && !mainThrower.bouncerUnlocked)
             {
                 mainThrower.UnlockBouncer();
                 ShowMilestone("BOUNCERS!");
             }
 
-            if (score >= explosiveUnlockScore && !mainThrower.explosiveUnlocked)
+            if (Reached(explosiveUnlockScore) && !mainThrower.explosiveUnlocked)
             {
                 mainThrower.UnlockYellow();
                 mainThrower.UnlockExplosive();
@@ -230,28 +276,31 @@ public class GameManager : MonoBehaviour
         // TURRETS
         // =========================================
 
-        if (score >= turretUnlockScore && !turretsSpawned && !bossActive)
+        if (Reached(turretUnlockScore) && !turretsSpawned && !bossActive)
         {
             StartTurrets();
         }
 
-        if (score >= barrierUnlockScore && !barrierSpawned)
+        if (Reached(barrierUnlockScore) && !barrierSpawned)
         {
             SpawnBarrier();
         }
 
+        if (hazards != null)
+            hazards.Tick(score, bossActive);
+
         // =========================================
-        // BOSS: SCORE 100
+        // BOSS (survive it until the win score)
         // =========================================
 
-        if (score >= bossScore && !bossActive)
+        if (Reached(bossScore) && !bossActive && !bossDone)
         {
             // The boss fight runs alone so its patterns stay readable.
             StopTurrets();
             SpawnBoss();
         }
 
-        if (score >= bossPhaseTwoScore && bossActive && !bossPhaseTwo && currentBoss != null)
+        if (Reached(bossPhaseTwoScore) && bossActive && !bossPhaseTwo && currentBoss != null)
         {
             bossPhaseTwo = true;
 
@@ -268,19 +317,21 @@ public class GameManager : MonoBehaviour
         // BOSS: SCORE 200
         // =========================================
 
-        if (score >= winScore && bossActive)
+        if (score >= winScore)
         {
-            DestroyBoss();
+            if (bossActive)
+                DestroyBoss();
+
             WinGame();
             return;
         }
 
         // =========================================
-        // EXTRA THROWERS: SCORE 1000
+        // EXTRA THROWERS (a timed trial)
         // =========================================
 
-        // extraThrowersDone stops this from re-enabling them every frame after 200.
-        if (score >= 100f && !extraThrowersActive && !extraThrowersDone)
+        // extraThrowersDone stops this from re-enabling them every frame after the trial.
+        if (Reached(extraThrowersFrom) && !extraThrowersActive && !extraThrowersDone)
         {
             extraThrowersActive = true;
 
@@ -303,7 +354,7 @@ public class GameManager : MonoBehaviour
         // EXTRA THROWERS: SCORE 1200
         // =========================================
 
-        if (score >= 200f && extraThrowersActive)
+        if (score >= extraThrowersUntil && extraThrowersActive)
         {
             extraThrowersActive = false;
             extraThrowersDone = true;
@@ -322,6 +373,60 @@ public class GameManager : MonoBehaviour
                 "EXTRA THROWERS REMOVED!"
             );
         }
+    }
+
+    // A negative unlock score means "never in this level".
+    bool Reached(float unlockScore)
+    {
+        return unlockScore >= 0f && score >= unlockScore;
+    }
+
+    // Copies the chosen level's settings over the Inspector defaults and sets the world's look.
+    void ApplyLevel()
+    {
+        if (levels == null || levels.Length == 0)
+            return;
+
+        levelIndex = Mathf.Clamp(Progress.CurrentLevel, 0, levels.Length - 1);
+        level = levels[levelIndex];
+
+        winScore = level.winScore;
+        scorePerSecond = level.scorePerSecond;
+        throwIntervalStart = level.throwIntervalStart;
+        throwIntervalMin = level.throwIntervalMin;
+        purpleUnlockScore = level.purpleAt;
+        redUnlockScore = level.redAt;
+        blueUnlockScore = level.blueAt;
+        bouncerUnlockScore = level.bouncerAt;
+        explosiveUnlockScore = level.explosiveAt;
+        turretUnlockScore = level.turretsAt;
+        barrierUnlockScore = level.barrierAt;
+        extraThrowersFrom = level.extraThrowersFrom;
+        extraThrowersUntil = level.extraThrowersUntil;
+        bossScore = level.bossAt;
+        bossPhaseTwoScore = level.bossEnragedAt;
+
+        if (level.bossPrefab != null)
+            bossPrefab = level.bossPrefab;
+
+        if (hazards != null)
+            hazards.Begin(level, playerMovement);
+
+        // Throwers, turrets and everything spawned later wear this world's models.
+        WorldModels.ShowAll(level.world);
+
+        // Only the chosen world's environment is shown.
+        for (int i = 0; i < worlds.Length; i++)
+        {
+            if (worlds[i].environment != null)
+                worlds[i].environment.SetActive(i == level.world);
+        }
+
+        if (level.world < worlds.Length)
+            worlds[level.world].Apply(sun);
+
+        if (!string.IsNullOrEmpty(level.intro))
+            ShowMilestone(level.intro);
     }
 
     // =============================================
@@ -371,7 +476,7 @@ public class GameManager : MonoBehaviour
         );
 
         ShowMilestone(
-            "BOSS BATTLE!"
+            level != null && level.bossName != "" ? level.bossName + " - SURVIVE!" : "BOSS BATTLE!"
         );
 
         GameAudio.Play(GameAudio.Sound.Boss);
@@ -413,6 +518,7 @@ public class GameManager : MonoBehaviour
     void DestroyBoss()
     {
         bossActive = false;
+        bossDone = true;
 
         if (currentBoss != null)
         {
@@ -478,7 +584,10 @@ public class GameManager : MonoBehaviour
         foreach (Turret turret in turrets)
         {
             if (turret != null)
+            {
+                turret.gameObject.SetActive(true);
                 turret.enabled = true;
+            }
         }
 
         ShowMilestone("TURRETS ONLINE!");
@@ -653,11 +762,20 @@ public class GameManager : MonoBehaviour
 
         StopTurrets();
 
+        if (hazards != null)
+            hazards.Stop();
+
         CancelInvoke(nameof(HideMilestone));
         HideMilestone();
 
         if (Mathf.FloorToInt(score) > HighScore)
             PlayerPrefs.SetInt(HighScoreKey, Mathf.FloorToInt(score));
+
+        // Clearing a level opens the next one and pays out orbs.
+        int levelReward = 0;
+
+        if (won && level != null)
+            levelReward = Progress.CompleteLevel(levelIndex, level.reward);
 
         // Also writes the high score to disk.
         ShopData.Save();
@@ -668,7 +786,8 @@ public class GameManager : MonoBehaviour
         // The menus' Game Over / Win screen replaces the old GameOverText and RestartButton.
         if (menu != null)
         {
-            menu.ShowEndScreen(won, Mathf.FloorToInt(score), orbsThisRun);
+            menu.ShowEndScreen(won, Mathf.FloorToInt(score), orbsThisRun, levelReward,
+                won && level != null && levelIndex + 1 < levels.Length);
         }
         else if (gameOverText != null)
         {
@@ -713,7 +832,7 @@ public class GameManager : MonoBehaviour
     // MILESTONE POPUP
     // =============================================
 
-    void ShowMilestone(string message)
+    public void ShowMilestone(string message)
     {
         if (milestoneText == null)
             return;

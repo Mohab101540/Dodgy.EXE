@@ -1,0 +1,41 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 13417fd176eda94478bb8020e2615ce0, type: 3}
+  m_Name: Level_4_1
+  m_EditorClassIdentifier: Assembly-CSharp::LevelData
+  levelName: 4-1
+  title: Heat Wave
+  world: 3
+  intro: FIRE GEYSERS - THE FLOOR IS ALIVE
+  winScore: 300
+  scorePerSecond: 10
+  reward: 8
+  throwIntervalStart: 2.3
+  throwIntervalMin: 1.4
+  purpleAt: 20
+  redAt: 40
+  blueAt: 80
+  bouncerAt: 120
+  explosiveAt: 160
+  turretsAt: -1
+  barrierAt: -1
+  extraThrowersFrom: -1
+  extraThrowersUntil: -1
+  carsAt: 90
+  bombsAt: -1
+  lasersAt: 30
+  windAt: -1
+  hazardEvery: 8
+  bossPrefab: {fileID: 0}
+  bossName: 
+  bossAt: -1
+  bossEnragedAt: -1

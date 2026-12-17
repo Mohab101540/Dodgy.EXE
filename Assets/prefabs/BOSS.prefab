@@ -288,10 +288,10 @@ MonoBehaviour:
   player: {fileID: 0}
   throwPoint: {fileID: 699926656087285813}
   projectilePrefab: {fileID: 2755783925770746658, guid: 6dab33d2025eee842bf47478b6963651, type: 3}
-  attackInterval: 3
-  projectileSpeed: 14
+  attackInterval: 3.6
+  projectileSpeed: 11
   spawnOffset: 1
-  telegraphTime: 0.7
+  telegraphTime: 1
   telegraphColor: {r: 1, g: 0.5, b: 0, a: 1}
   aimLineLength: 18
   aimLines:
@@ -300,9 +300,9 @@ MonoBehaviour:
   - {fileID: 2668980145929300190}
   - {fileID: 7321669934550997213}
   - {fileID: 7161495542246148585}
-  phaseTwoIntervalMultiplier: 0.6
-  phaseTwoSpeedMultiplier: 1.2
-  phaseTwoTelegraphMultiplier: 0.7
+  phaseTwoIntervalMultiplier: 0.8
+  phaseTwoSpeedMultiplier: 1.15
+  phaseTwoTelegraphMultiplier: 0.85
 --- !u!1 &4057747194862443455
 GameObject:
   m_ObjectHideFlags: 0

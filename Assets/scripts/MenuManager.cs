@@ -16,6 +16,10 @@ public class MenuManager : MonoBehaviour
         public string displayName;
         public int price;
         public Color color;
+        [Tooltip("Skins only: the model under the player that replaces the default one. Empty = a suit colour.")]
+        public GameObject model;
+        [Tooltip("Skins only: picture shown on the shop card.")]
+        public Sprite preview;
     }
 
     enum State { MainMenu, Playing, Paused, Ended }
@@ -26,7 +30,13 @@ public class MenuManager : MonoBehaviour
     public GameObject shopPanel;
     public GameObject pausePanel;
     public GameObject endPanel;
+    public GameObject levelSelectPanel;
     public Button pauseButton;
+
+    [Header("Levels")]
+    [Tooltip("Holds one button per level, in play order.")]
+    public RectTransform levelGrid;
+    public GameObject nextLevelButton; // On the end screen
 
     [Header("Main Menu")]
     public TextMeshProUGUI menuOrbsText;
@@ -39,11 +49,14 @@ public class MenuManager : MonoBehaviour
     [Header("Shop")]
     public TextMeshProUGUI shopOrbsText;
     public RectTransform colourGrid;
+    public RectTransform skinGrid;
     public ShopCard cardPrefab; // Assets/prefabs/ShopCard
-    [Tooltip("Colours for sale. The first is the default: free, and leaves the model's own colours untouched.")]
+    [Tooltip("Colours and skins for sale. The first is the default: free, and leaves the model's own colours untouched.")]
     public ShopColour[] colours;
     [Tooltip("Material on the player model that the shop colour replaces.")]
     public string suitMaterialName = "Player_Suit";
+    [Tooltip("The player's normal model, hidden while a skin is equipped.")]
+    public GameObject defaultModel;
 
     // Survives the scene reload so Restart skips the start menu.
     static bool skipMenuOnLoad;
@@ -113,6 +126,7 @@ public class MenuManager : MonoBehaviour
         shopPanel.SetActive(panel == shopPanel);
         pausePanel.SetActive(panel == pausePanel);
         endPanel.SetActive(panel == endPanel);
+        levelSelectPanel.SetActive(panel == levelSelectPanel);
         pauseButton.gameObject.SetActive(state == State.Playing);
     }
 
@@ -158,17 +172,22 @@ public class MenuManager : MonoBehaviour
     }
 
     // Called by GameManager when the player dies or wins. GameManager freezes time itself.
-    public void ShowEndScreen(bool won, int score, int orbsThisRun)
+    public void ShowEndScreen(bool won, int score, int orbsThisRun, int levelReward, bool hasNextLevel)
     {
         state = State.Ended;
 
         if (player != null)
             player.enabled = false;
 
-        resultText.text = won ? "YOU WIN!" : "GAME OVER";
+        resultText.text = won ? "LEVEL COMPLETE!" : "GAME OVER";
         resultText.color = won ? new Color(0.3f, 1f, 0.4f) : new Color(1f, 0.3f, 0.25f);
         finalScoreText.text = "Score: " + score + "     Best: " + GameManager.HighScore;
-        orbsEarnedText.text = "Orbs collected: " + orbsThisRun + "   (total " + ShopData.Orbs + ")";
+        orbsEarnedText.text = "Orbs collected: " + orbsThisRun
+            + (levelReward > 0 ? "   +" + levelReward + " level reward" : "")
+            + "   (total " + ShopData.Orbs + ")";
+
+        if (nextLevelButton != null)
+            nextLevelButton.SetActive(hasNextLevel);
 
         ShowOnly(endPanel);
     }
@@ -177,6 +196,39 @@ public class MenuManager : MonoBehaviour
     {
         skipMenuOnLoad = true;
         gameManager.RestartGame();
+    }
+
+    public void NextLevel()
+    {
+        PlayLevel(Progress.CurrentLevel + 1);
+    }
+
+    // Level select buttons call this with their level number (0 = 1-1).
+    public void PlayLevel(int index)
+    {
+        if (index >= Progress.Unlocked)
+            return;
+
+        Progress.CurrentLevel = index;
+        Restart();
+    }
+
+    public void ShowLevelSelect()
+    {
+        ShowOnly(levelSelectPanel);
+
+        // Buttons are in play order; locked ones can't be pressed, cleared ones get a tick.
+        Button[] buttons = levelGrid.GetComponentsInChildren<Button>(true);
+
+        for (int i = 0; i < buttons.Length; i++)
+        {
+            bool open = i < Progress.Unlocked;
+            buttons[i].interactable = open;
+
+            TextMeshProUGUI label = buttons[i].GetComponentInChildren<TextMeshProUGUI>(true);
+            string name = gameManager.levels != null && i < gameManager.levels.Length ? gameManager.levels[i].levelName : (i + 1).ToString();
+            label.text = open ? name + (Progress.IsCleared(i) ? "  ✓" : "") : "LOCKED";
+        }
     }
 
     public void MainMenu()
@@ -237,10 +289,13 @@ public class MenuManager : MonoBehaviour
         ShopColour equippedColour = EquippedColour();
 
         // Hidden first so the grid lays out the new cards this frame, not next to the old ones.
-        foreach (Transform child in colourGrid)
+        foreach (RectTransform grid in new[] { colourGrid, skinGrid })
         {
-            child.gameObject.SetActive(false);
-            Destroy(child.gameObject);
+            foreach (Transform child in grid)
+            {
+                child.gameObject.SetActive(false);
+                Destroy(child.gameObject);
+            }
         }
 
         for (int i = 0; i < colours.Length; i++)
@@ -250,11 +305,18 @@ public class MenuManager : MonoBehaviour
     void AddColourCard(int index, bool equipped)
     {
         ShopColour colour = colours[index];
-        ShopCard card = Instantiate(cardPrefab, colourGrid);
+        ShopCard card = Instantiate(cardPrefab, colour.model != null ? skinGrid : colourGrid);
         card.name = colour.displayName;
         card.menu = this;
         card.colourIndex = index;
         card.swatch.color = colour.color;
+
+        if (colour.preview != null)
+        {
+            card.swatch.sprite = colour.preview;
+            card.swatch.color = Color.white;
+            card.swatch.preserveAspect = true;
+        }
         card.nameText.text = colour.displayName;
 
         bool owned = ShopData.IsOwned(colour.id, colour.price);
@@ -295,12 +357,25 @@ public class MenuManager : MonoBehaviour
         RefreshShop();
     }
 
-    // Tints only the suit material so skin, visor and shoes keep their colours.
+    // A skin swaps the whole model. A colour tints only the suit material so skin, visor and
+    // shoes keep their colours.
     void ApplyEquippedColour()
     {
         ShopColour colour = EquippedColour();
 
         if (player == null || colour == null)
+            return;
+
+        foreach (ShopColour item in colours)
+        {
+            if (item.model != null)
+                item.model.SetActive(item == colour);
+        }
+
+        if (defaultModel != null)
+            defaultModel.SetActive(colour.model == null);
+
+        if (colour.model != null)
             return;
 
         bool isDefault = colour == colours[0];

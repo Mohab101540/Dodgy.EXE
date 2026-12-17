@@ -1,0 +1,41 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 13417fd176eda94478bb8020e2615ce0, type: 3}
+  m_Name: Level_3_2
+  m_EditorClassIdentifier: Assembly-CSharp::LevelData
+  levelName: 3-2
+  title: Air Raid
+  world: 2
+  intro: MISSILE STRIKES INBOUND
+  winScore: 300
+  scorePerSecond: 10
+  reward: 7
+  throwIntervalStart: 2.4
+  throwIntervalMin: 1.5
+  purpleAt: 20
+  redAt: 60
+  blueAt: 90
+  bouncerAt: 140
+  explosiveAt: -1
+  turretsAt: 100
+  barrierAt: -1
+  extraThrowersFrom: 190
+  extraThrowersUntil: 240
+  carsAt: 130
+  bombsAt: 30
+  lasersAt: 60
+  windAt: 160
+  hazardEvery: 8
+  bossPrefab: {fileID: 0}
+  bossName: 
+  bossAt: -1
+  bossEnragedAt: -1

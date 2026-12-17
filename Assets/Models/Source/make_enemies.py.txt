@@ -1,0 +1,504 @@
+# Builds one matching enemy set per world (thrower, turret, boss, lane barrier) plus the
+# world versions of the lane hazard (car) and the falling bomb, and exports them as FBX.
+# Run inside Blender (Text Editor > Run Script) after setting OUT_DIR, or with:
+#   blender -b -P make_enemies.py -- <models_dir>
+# Sizes match the models they replace: throwers ~1.9 m and turrets ~2.2 m with the base at 0,
+# bosses ~1.2 units (the boss prefab is scaled x3), barriers 1.2 x 1.0 x 1.2.
+# Front of every model faces -Y (Blender front view) = +Z forward in Unity.
+import bpy, math, sys, os
+
+argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+OUT_DIR = argv[0] if argv else globals().get("OUT_DIR", "")
+
+scene = bpy.data.scenes.get("DodgeEnemies") or bpy.data.scenes.new("DodgeEnemies")
+for o in list(scene.objects):
+    bpy.data.objects.remove(o, do_unlink=True)
+bpy.context.window.scene = scene
+
+MATS = {}
+def mat(name, rgb, emit=0.0, metal=0.0, rough=0.6):
+    if name in MATS:
+        return MATS[name]
+    m = bpy.data.materials.get(name) or bpy.data.materials.new(name)
+    m.use_nodes = True
+    b = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    b.inputs["Base Color"].default_value = (*rgb, 1)
+    b.inputs["Metallic"].default_value = metal
+    b.inputs["Roughness"].default_value = rough
+    b.inputs["Emission Strength"].default_value = emit
+    if emit > 0:
+        b.inputs["Emission Color"].default_value = (*rgb, 1)
+    m.diffuse_color = (*rgb, 1)
+    MATS[name] = m
+    return m
+
+def finish(obj, parent, material, bevel=0.0):
+    obj.data.materials.append(material)
+    obj.parent = parent
+    if bevel > 0:
+        mod = obj.modifiers.new("Bevel", "BEVEL")
+        mod.width = bevel
+        mod.segments = 1
+        mod.limit_method = "ANGLE"
+    for p in obj.data.polygons:
+        p.use_smooth = False
+    return obj
+
+def R(a):
+    return [math.radians(x) for x in a]
+
+def box(name, parent, material, loc, size, rot=(0, 0, 0), bevel=0.02):
+    bpy.ops.mesh.primitive_cube_add(size=1, location=loc, rotation=R(rot))
+    o = bpy.context.active_object
+    o.name = name
+    o.scale = size
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    return finish(o, parent, material, bevel)
+
+def cyl(name, parent, material, loc, r, depth, rot=(0, 0, 0), verts=10, bevel=0.0):
+    bpy.ops.mesh.primitive_cylinder_add(vertices=verts, radius=r, depth=depth, location=loc, rotation=R(rot))
+    o = bpy.context.active_object
+    o.name = name
+    return finish(o, parent, material, bevel)
+
+def sphere(name, parent, material, loc, r, scale=(1, 1, 1), seg=12, rings=8, rot=(0, 0, 0)):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=seg, ring_count=rings, radius=r, location=loc, rotation=R(rot))
+    o = bpy.context.active_object
+    o.name = name
+    o.scale = scale
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    return finish(o, parent, material)
+
+def rock(name, parent, material, loc, r, scale=(1, 1, 1)):
+    # Low-poly ico sphere = chunky rock.
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=r, location=loc)
+    o = bpy.context.active_object
+    o.name = name
+    o.scale = scale
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    return finish(o, parent, material)
+
+def cone(name, parent, material, loc, r1, r2, depth, rot=(0, 0, 0), verts=8):
+    bpy.ops.mesh.primitive_cone_add(vertices=verts, radius1=r1, radius2=r2, depth=depth, location=loc, rotation=R(rot))
+    o = bpy.context.active_object
+    o.name = name
+    return finish(o, parent, material)
+
+def torus(name, parent, material, loc, r, thick, rot=(0, 0, 0)):
+    bpy.ops.mesh.primitive_torus_add(major_radius=r, minor_radius=thick, major_segments=12, minor_segments=6,
+                                     location=loc, rotation=R(rot))
+    o = bpy.context.active_object
+    o.name = name
+    return finish(o, parent, material)
+
+def root(name):
+    bpy.ops.object.empty_add(location=(0, 0, 0))
+    e = bpy.context.active_object
+    e.name = name
+    return e
+
+ROOTS = []
+def model(name):
+    r = root(name)
+    ROOTS.append(r)
+    return r
+
+# =====================================================================
+# WORLD 1: CITY - scrap street bots
+# =====================================================================
+can = mat("City_Can", (0.35, 0.45, 0.38), metal=0.6, rough=0.45)
+rust = mat("City_Rust", (0.55, 0.28, 0.12), metal=0.3, rough=0.8)
+tyreM = mat("City_Tyre", (0.07, 0.07, 0.08))
+eyeY = mat("City_Eye", (1.0, 0.85, 0.1), emit=3.0)
+brick = mat("City_Brick", (0.7, 0.25, 0.18))
+steelC = mat("City_Steel", (0.45, 0.47, 0.5), metal=0.7, rough=0.35)
+lightR = mat("City_LightRed", (1.0, 0.1, 0.05), emit=3.0)
+lightA = mat("City_LightAmber", (1.0, 0.6, 0.05), emit=2.0)
+lightG = mat("City_LightGreen", (0.1, 1.0, 0.3), emit=2.0)
+dump = mat("City_Dumpster", (0.15, 0.4, 0.22), metal=0.4, rough=0.5)
+gold = mat("City_Crown", (1.0, 0.75, 0.15), metal=0.9, rough=0.25)
+screen = mat("City_Screen", (0.3, 0.9, 1.0), emit=2.5)
+orange = mat("City_Orange", (1.0, 0.45, 0.05))
+white = mat("City_White", (0.92, 0.92, 0.9))
+concrete = mat("City_Concrete", (0.62, 0.62, 0.6), rough=0.9)
+
+T = model("City_Thrower")  # trash-can robot on wheels, throwing a brick
+for s in (-1, 1):
+    cyl("Wheel", T, tyreM, (0.28 * s, 0, 0.18), 0.18, 0.12, rot=(0, 90, 0), verts=12)
+box("Axle", T, steelC, (0, 0, 0.22), (0.5, 0.18, 0.1))
+cyl("Can", T, can, (0, 0, 0.8), 0.36, 1.0, verts=12, bevel=0.01)
+for z in (0.45, 0.8, 1.15):
+    cyl("Rib", T, steelC, (0, 0, z), 0.375, 0.05, verts=12)
+cyl("Lid", T, can, (0, 0, 1.36), 0.42, 0.1, verts=12, bevel=0.01)
+sphere("LidHandle", T, steelC, (0, 0, 1.45), 0.08, seg=8, rings=5)
+cyl("Eye", T, eyeY, (0, -0.37, 1.05), 0.1, 0.06, rot=(90, 0, 0), verts=12)
+box("Mouth", T, rust, (0, -0.36, 0.75), (0.3, 0.04, 0.12))
+cyl("ArmL", T, steelC, (0.45, 0, 0.75), 0.05, 0.5, verts=6)
+sphere("FistL", T, rust, (0.45, 0, 0.48), 0.09, seg=8, rings=6)
+cyl("ArmR", T, steelC, (-0.48, 0, 1.25), 0.05, 0.55, rot=(0, -25, 0), verts=6)
+sphere("FistR", T, rust, (-0.58, 0, 1.52), 0.09, seg=8, rings=6)
+box("Brick", T, brick, (-0.6, 0, 1.68), (0.26, 0.14, 0.12))
+
+T = model("City_Turret")  # traffic-light cannon
+box("Base", T, concrete, (0, 0, 0.15), (0.9, 0.9, 0.3), bevel=0.04)
+cyl("Pole", T, steelC, (0, 0, 0.9), 0.08, 1.3, verts=8)
+box("LightBox", T, can, (0, 0, 1.75), (0.42, 0.42, 0.9), bevel=0.04)
+for i, m in enumerate((lightR, lightA, lightG)):
+    cyl("Light", T, m, (0, -0.22, 2.02 - i * 0.27), 0.1, 0.04, rot=(90, 0, 0), verts=10)
+    box("Visor", T, can, (0, -0.28, 2.1 - i * 0.27), (0.28, 0.12, 0.03))
+cyl("Barrel", T, steelC, (0, -0.45, 1.3), 0.11, 0.6, rot=(90, 0, 0), verts=10)
+cyl("Muzzle", T, lightR, (0, -0.76, 1.3), 0.08, 0.03, rot=(90, 0, 0), verts=10)
+
+B = model("City_Boss")  # Scrap King: dumpster body, barrel legs, TV head, crown
+for s in (-1, 1):
+    cyl("BarrelLeg", B, rust, (0.18 * s, 0, 0.15), 0.12, 0.3, verts=10)
+    torus("Tyre", B, tyreM, (0.42 * s, 0, 0.72), 0.13, 0.05, rot=(0, 90, 0))
+    box("DoorArm", B, can, (0.45 * s, -0.02, 0.48), (0.08, 0.22, 0.34), bevel=0.01)
+    box("Fist", B, steelC, (0.45 * s, -0.04, 0.28), (0.14, 0.16, 0.12), bevel=0.02)
+box("Dumpster", B, dump, (0, 0, 0.56), (0.62, 0.42, 0.46), bevel=0.02)
+box("DumpsterLid", B, dump, (0, 0.03, 0.81), (0.66, 0.46, 0.04), rot=(-8, 0, 0))
+box("Stripe", B, eyeY, (0, -0.215, 0.5), (0.5, 0.01, 0.05), bevel=0.0)
+box("TV", B, steelC, (0, 0, 0.98), (0.3, 0.24, 0.24), bevel=0.02)
+box("Screen", B, screen, (0, -0.125, 0.98), (0.22, 0.01, 0.16), bevel=0.0)
+for s in (-1, 1):
+    box("ScreenEye", B, can, (0.05 * s, -0.132, 1.0), (0.04, 0.01, 0.03), bevel=0.0)
+    cyl("Antenna", B, steelC, (0.06 * s, 0, 1.18), 0.01, 0.2, rot=(0, 25 * s, 0), verts=6)
+cyl("CrownBand", B, gold, (0, 0, 1.15), 0.14, 0.05, verts=10)
+for i in range(5):
+    a = i / 5 * math.tau
+    cone("CrownSpike", B, gold, (math.sin(a) * 0.12, math.cos(a) * 0.12, 1.21), 0.04, 0.0, 0.08, verts=4)
+
+B = model("City_Barrier")  # concrete road barrier with orange stripes
+box("Block", B, concrete, (0, 0, 0.35), (1.15, 1.15, 0.7), bevel=0.06)
+box("Top", B, concrete, (0, 0, 0.82), (0.9, 0.9, 0.3), bevel=0.04)
+for z in (0.25, 0.55):
+    box("Stripe", B, orange, (0, 0, z), (1.17, 1.17, 0.08), bevel=0.0)
+cyl("Lamp", B, lightA, (0, 0, 1.02), 0.08, 0.1, verts=8)
+
+# =====================================================================
+# WORLD 2: DESERT - sand raiders
+# =====================================================================
+robe = mat("Desert_Robe", (0.82, 0.68, 0.45), rough=0.9)
+scarf = mat("Desert_Scarf", (0.75, 0.2, 0.15))
+shade = mat("Desert_Shadow", (0.12, 0.09, 0.07))
+goggle = mat("Desert_Goggle", (0.3, 1.0, 0.8), emit=2.5)
+pot = mat("Desert_Clay", (0.72, 0.4, 0.22))
+stone = mat("Desert_Stone", (0.85, 0.7, 0.48), rough=0.95)
+stoneD = mat("Desert_StoneDark", (0.62, 0.48, 0.32), rough=0.95)
+bronze = mat("Desert_Bronze", (0.72, 0.48, 0.2), metal=0.8, rough=0.35)
+gem = mat("Desert_Gem", (0.2, 0.9, 1.0), emit=3.0)
+shell = mat("Desert_Shell", (0.6, 0.38, 0.18), metal=0.5, rough=0.4)
+sting = mat("Desert_Sting", (1.0, 0.35, 0.05), emit=3.0)
+
+T = model("Desert_Thrower")  # hooded nomad raider with a clay pot bomb
+cone("Robe", T, robe, (0, 0, 0.62), 0.42, 0.2, 1.24, verts=10)
+box("Belt", T, scarf, (0, 0, 0.9), (0.5, 0.36, 0.07), bevel=0.0)
+sphere("Hood", T, robe, (0, 0.02, 1.45), 0.24, scale=(1, 1, 1.15), seg=10, rings=7)
+sphere("Face", T, shade, (0, -0.1, 1.42), 0.17, scale=(1, 0.7, 1), seg=10, rings=7)
+for s in (-1, 1):
+    cyl("Goggle", T, goggle, (0.07 * s, -0.2, 1.47), 0.05, 0.04, rot=(90, 0, 0), verts=10)
+box("Scarf", T, scarf, (0, -0.12, 1.28), (0.36, 0.2, 0.1), bevel=0.02)
+box("ScarfTail", T, scarf, (0.12, 0.18, 1.15), (0.1, 0.06, 0.35), rot=(15, 0, 10))
+cyl("ArmL", T, robe, (0.36, 0, 0.95), 0.07, 0.45, rot=(0, 15, 0), verts=8)
+cyl("ArmR", T, robe, (-0.42, 0, 1.45), 0.07, 0.5, rot=(0, -25, 0), verts=8)
+sphere("Pot", T, pot, (-0.55, 0, 1.78), 0.15, scale=(1, 1, 0.9), seg=10, rings=6)
+cyl("Fuse", T, sting, (-0.55, 0, 1.94), 0.02, 0.08, verts=6)
+
+T = model("Desert_Turret")  # sandstone tower with a bronze cannon
+box("Plinth", T, stoneD, (0, 0, 0.2), (1.0, 1.0, 0.4), bevel=0.05)
+box("Tower", T, stone, (0, 0, 0.95), (0.7, 0.7, 1.1), bevel=0.04)
+for z in (0.6, 1.2):
+    box("Band", T, stoneD, (0, 0, z), (0.74, 0.74, 0.06), bevel=0.0)
+for sx in (-1, 1):
+    for sy in (-1, 1):
+        box("Merlon", T, stone, (0.25 * sx, 0.25 * sy, 1.62), (0.18, 0.18, 0.2), bevel=0.02)
+box("Top", T, stone, (0, 0, 1.52), (0.76, 0.76, 0.08), bevel=0.0)
+cyl("Barrel", T, bronze, (0, -0.55, 1.3), 0.12, 0.7, rot=(90, 0, 0), verts=10, bevel=0.01)
+cyl("BarrelRing", T, bronze, (0, -0.86, 1.3), 0.15, 0.06, rot=(90, 0, 0), verts=10)
+cyl("Gem", T, gem, (0, -0.36, 1.0), 0.07, 0.03, rot=(90, 0, 0), verts=6)
+
+B = model("Desert_Boss")  # Sand Tyrant: giant mechanical scorpion
+sphere("Body", B, shell, (0, 0, 0.32), 0.3, scale=(1.1, 1.5, 0.55), seg=12, rings=7)
+sphere("Head", B, shell, (0, -0.42, 0.34), 0.17, scale=(1.3, 1, 0.7), seg=10, rings=6)
+for s in (-1, 1):
+    cyl("Eye", B, sting, (0.07 * s, -0.56, 0.4), 0.035, 0.03, rot=(90, 0, 0), verts=8)
+    for i, y in enumerate((-0.2, 0.0, 0.2)):
+        cyl("Leg", B, bronze, (0.42 * s, y, 0.22), 0.03, 0.36, rot=(0, 60 * s, 0), verts=6)
+        cyl("Foot", B, bronze, (0.56 * s, y, 0.06), 0.025, 0.14, verts=6)
+    cyl("ClawArm", B, bronze, (0.26 * s, -0.62, 0.32), 0.04, 0.36, rot=(70, 0, -20 * s), verts=6)
+    box("Claw", B, shell, (0.34 * s, -0.82, 0.34), (0.14, 0.16, 0.1), bevel=0.02)
+    cone("Pincer", B, shell, (0.29 * s, -0.95, 0.34), 0.04, 0.0, 0.14, rot=(90, 0, 0), verts=4)
+    cone("Pincer", B, shell, (0.4 * s, -0.95, 0.34), 0.04, 0.0, 0.14, rot=(90, 0, 0), verts=4)
+prev = (0, 0.42, 0.38)
+for i in range(5):
+    a = math.radians(10 + i * 32)
+    p = (0, 0.42 + math.sin(a) * 0.28 * (1 - i * 0.12), 0.38 + (1 - math.cos(a)) * 0.38 + i * 0.07)
+    sphere("Tail", B, shell, p, 0.11 - i * 0.012, seg=8, rings=6)
+    prev = p
+cone("Stinger", B, sting, (0, prev[1] - 0.12, prev[2] + 0.02), 0.07, 0.0, 0.22, rot=(-110, 0, 0), verts=6)
+
+B = model("Desert_Barrier")  # carved sandstone block
+box("Block", B, stone, (0, 0, 0.5), (1.15, 1.15, 1.0), bevel=0.08)
+for z in (0.3, 0.7):
+    box("Carving", B, stoneD, (0, 0, z), (1.17, 1.17, 0.06), bevel=0.0)
+cyl("Gem", B, gem, (0, -0.59, 0.5), 0.09, 0.03, rot=(90, 0, 0), verts=6)
+cyl("Gem", B, gem, (0, 0.59, 0.5), 0.09, 0.03, rot=(90, 0, 0), verts=6)
+
+# =====================================================================
+# WORLD 3: SKY BASE - air force
+# =====================================================================
+armor = mat("Sky_Armor", (0.85, 0.88, 0.92), metal=0.4, rough=0.4)
+navy = mat("Sky_Navy", (0.12, 0.2, 0.42), metal=0.5, rough=0.4)
+visor = mat("Sky_Visor", (1.0, 0.55, 0.1), emit=2.5, rough=0.1)
+jet = mat("Sky_Jet", (0.2, 0.8, 1.0), emit=3.5)
+gun = mat("Sky_Gun", (0.2, 0.22, 0.26), metal=0.8, rough=0.3)
+field = mat("Sky_Field", (0.3, 0.7, 1.0), emit=2.0)
+
+T = model("Sky_Thrower")  # jetpack trooper with a plasma grenade
+for s in (-1, 1):
+    box("Leg", T, navy, (0.12 * s, 0, 0.5), (0.16, 0.2, 0.6), bevel=0.03)
+    box("Boot", T, gun, (0.12 * s, -0.03, 0.12), (0.2, 0.3, 0.16), bevel=0.03)
+    cyl("Thruster", T, gun, (0.14 * s, 0.3, 0.9), 0.08, 0.34, verts=8)
+    cone("Flame", T, jet, (0.14 * s, 0.3, 0.64), 0.07, 0.0, 0.2, rot=(180, 0, 0), verts=8)
+box("Hips", T, navy, (0, 0, 0.84), (0.42, 0.24, 0.14))
+box("Chest", T, armor, (0, 0, 1.15), (0.54, 0.32, 0.5), bevel=0.06)
+box("ChestStripe", T, navy, (0, -0.165, 1.2), (0.3, 0.02, 0.08), bevel=0.0)
+box("Pack", T, gun, (0, 0.24, 1.08), (0.4, 0.18, 0.46), bevel=0.04)
+sphere("Helmet", T, armor, (0, 0, 1.6), 0.2, scale=(1, 1, 1.05), seg=12, rings=8)
+box("Visor", T, visor, (0, -0.16, 1.6), (0.3, 0.08, 0.1), bevel=0.02)
+cyl("ArmL", T, armor, (0.36, 0, 1.05), 0.07, 0.45, verts=8)
+cyl("ArmR", T, armor, (-0.44, 0, 1.5), 0.07, 0.5, rot=(0, -25, 0), verts=8)
+sphere("Grenade", T, jet, (-0.56, 0, 1.8), 0.11, seg=10, rings=6)
+
+T = model("Sky_Turret")  # anti-air gun with twin barrels and a shield plate
+cyl("Base", T, gun, (0, 0, 0.2), 0.55, 0.4, verts=12, bevel=0.02)
+cyl("Ring", T, field, (0, 0, 0.42), 0.5, 0.04, verts=12)
+cyl("Platform", T, armor, (0, 0, 0.6), 0.45, 0.3, verts=12)
+box("Body", T, armor, (0, 0, 1.0), (0.6, 0.6, 0.5), bevel=0.05)
+box("Shield", T, navy, (0, -0.35, 1.05), (0.8, 0.08, 0.6), bevel=0.02)
+for s in (-1, 1):
+    cyl("Barrel", T, gun, (0.15 * s, -0.75, 1.15), 0.06, 0.8, rot=(80, 0, 0), verts=8)
+    cyl("Tip", T, jet, (0.15 * s, -1.14, 1.22), 0.065, 0.04, rot=(80, 0, 0), verts=8)
+box("Radar", T, gun, (0, 0.2, 1.42), (0.06, 0.06, 0.3), bevel=0.0)
+box("Dish", T, armor, (0, 0.2, 1.58), (0.3, 0.04, 0.16), rot=(-20, 0, 0), bevel=0.0)
+
+B = model("Sky_Boss")  # Warlord: armoured hover gunship
+sphere("Hull", B, armor, (0, 0, 0.6), 0.32, scale=(1.2, 1.5, 0.75), seg=12, rings=8)
+box("Belly", B, navy, (0, 0, 0.42), (0.5, 0.7, 0.12), bevel=0.03)
+sphere("Cockpit", B, visor, (0, -0.4, 0.68), 0.15, scale=(1.3, 1, 0.6), seg=10, rings=6)
+box("Tail", B, armor, (0, 0.6, 0.66), (0.12, 0.4, 0.12), bevel=0.02)
+box("Fin", B, navy, (0, 0.78, 0.8), (0.04, 0.15, 0.25), bevel=0.0)
+for s in (-1, 1):
+    box("Wing", B, navy, (0.45 * s, 0, 0.6), (0.4, 0.3, 0.05), bevel=0.01)
+    cyl("RotorPod", B, gun, (0.68 * s, 0, 0.62), 0.16, 0.12, verts=12)
+    cyl("Rotor", B, field, (0.68 * s, 0, 0.7), 0.24, 0.01, verts=12)
+    cyl("Engine", B, gun, (0.68 * s, 0, 0.5), 0.08, 0.16, verts=8)
+    cone("Thrust", B, jet, (0.68 * s, 0, 0.38), 0.07, 0.0, 0.14, rot=(180, 0, 0), verts=8)
+    cyl("Cannon", B, gun, (0.2 * s, -0.42, 0.36), 0.05, 0.4, rot=(90, 0, 0), verts=8)
+    cyl("CannonTip", B, jet, (0.2 * s, -0.63, 0.36), 0.055, 0.03, rot=(90, 0, 0), verts=8)
+box("Skid", B, gun, (0, 0, 0.22), (0.5, 0.6, 0.04), bevel=0.0)
+for s in (-1, 1):
+    box("Strut", B, gun, (0.2 * s, 0, 0.3), (0.04, 0.04, 0.16), bevel=0.0)
+
+B = model("Sky_Barrier")  # energy wall between two posts
+for s in (-1, 1):
+    box("Post", B, gun, (0.5 * s, 0, 0.5), (0.18, 0.5, 1.0), bevel=0.03)
+    sphere("Emitter", B, jet, (0.5 * s, 0, 1.05), 0.09, seg=8, rings=6)
+box("Field", B, field, (0, 0, 0.5), (0.85, 0.06, 0.8), bevel=0.0)
+box("Footing", B, armor, (0, 0, 0.04), (1.2, 0.6, 0.08), bevel=0.0)
+
+# =====================================================================
+# WORLD 4: LAVA CORE - magma creatures
+# =====================================================================
+basalt = mat("Lava_Basalt", (0.16, 0.12, 0.12), rough=0.95)
+basaltL = mat("Lava_BasaltLight", (0.3, 0.22, 0.2), rough=0.95)
+magma = mat("Lava_Magma", (1.0, 0.35, 0.05), emit=4.0)
+magmaY = mat("Lava_Glow", (1.0, 0.75, 0.15), emit=4.0)
+hornM = mat("Lava_Horn", (0.85, 0.8, 0.7))
+
+T = model("Lava_Thrower")  # magma imp holding a fireball
+rock("Body", T, basalt, (0, 0, 0.75), 0.42, scale=(1, 0.85, 1.1))
+for z in (0.55, 0.85):
+    box("Crack", T, magma, (0, -0.36, z), (0.3, 0.02, 0.04), rot=(0, 20 - z * 30, 0), bevel=0.0)
+rock("Head", T, basaltL, (0, 0, 1.35), 0.25)
+for s in (-1, 1):
+    box("Eye", T, magmaY, (0.08 * s, -0.22, 1.38), (0.07, 0.02, 0.04), bevel=0.0)
+    cone("Horn", T, hornM, (0.16 * s, 0, 1.58), 0.06, 0.0, 0.24, rot=(0, 25 * s, 0), verts=5)
+    rock("Foot", T, basalt, (0.18 * s, -0.04, 0.12), 0.15)
+rock("ArmL", T, basaltL, (0.46, 0, 0.75), 0.14, scale=(1, 1, 1.8))
+rock("ArmR", T, basaltL, (-0.5, 0, 1.25), 0.14, scale=(1, 1, 1.8))
+sphere("Fireball", T, magma, (-0.6, 0, 1.68), 0.17, seg=10, rings=6)
+sphere("FireCore", T, magmaY, (-0.6, -0.05, 1.68), 0.1, seg=8, rings=5)
+
+T = model("Lava_Turret")  # volcanic vent that spits fire
+cone("Cone", T, basalt, (0, 0, 0.8), 0.75, 0.3, 1.6, verts=9)
+for i in range(4):
+    a = i / 4 * math.tau + 0.4
+    rock("Boulder", T, basaltL, (math.sin(a) * 0.7, math.cos(a) * 0.7, 0.15), 0.2)
+cyl("Crater", T, magma, (0, 0, 1.6), 0.27, 0.04, verts=9)
+for i in range(3):
+    a = i / 3 * math.tau
+    box("LavaRun", T, magma, (math.sin(a) * 0.45, math.cos(a) * 0.45, 0.9), (0.08, 0.06, 0.9),
+        rot=(math.degrees(math.cos(a)) * -0.35, math.degrees(math.sin(a)) * 0.35, 0), bevel=0.0)
+cyl("Mouth", T, basaltL, (0, -0.45, 1.25), 0.18, 0.4, rot=(90, 0, 0), verts=8)
+cyl("MouthGlow", T, magmaY, (0, -0.66, 1.25), 0.13, 0.03, rot=(90, 0, 0), verts=8)
+
+B = model("Lava_Boss")  # Magma Titan: huge rock golem with a lava core
+for s in (-1, 1):
+    rock("Leg", B, basalt, (0.2 * s, 0, 0.17), 0.17, scale=(1, 1, 1.2))
+    rock("Shoulder", B, basaltL, (0.42 * s, 0, 0.78), 0.17)
+    rock("Arm", B, basalt, (0.48 * s, 0, 0.55), 0.12, scale=(1, 1, 1.6))
+    rock("Fist", B, basaltL, (0.5 * s, -0.04, 0.28), 0.16)
+    box("FistGlow", B, magma, (0.5 * s, -0.17, 0.28), (0.12, 0.02, 0.04), bevel=0.0)
+    cone("Horn", B, hornM, (0.15 * s, 0, 1.12), 0.05, 0.0, 0.26, rot=(0, 30 * s, 0), verts=5)
+    box("Eye", B, magmaY, (0.06 * s, -0.15, 0.96), (0.05, 0.02, 0.025), bevel=0.0)
+rock("Torso", B, basalt, (0, 0, 0.6), 0.36, scale=(1.1, 0.8, 1.0))
+sphere("Core", B, magma, (0, -0.25, 0.62), 0.12, seg=10, rings=6)
+sphere("CoreHot", B, magmaY, (0, -0.31, 0.62), 0.07, seg=8, rings=5)
+for z, r in ((0.45, -25), (0.78, 20)):
+    box("Crack", B, magma, (0.12, -0.27, z), (0.2, 0.02, 0.03), rot=(0, r, 0), bevel=0.0)
+rock("Head", B, basaltL, (0, 0, 0.95), 0.18)
+box("Jaw", B, basalt, (0, -0.1, 0.86), (0.2, 0.1, 0.06), bevel=0.01)
+
+B = model("Lava_Barrier")  # obsidian block with glowing cracks
+rock("Block", B, basalt, (0, 0, 0.5), 0.62, scale=(1, 1, 0.85))
+for z, r in ((0.35, 15), (0.65, -20)):
+    box("Crack", B, magma, (0, -0.5, z), (0.6, 0.04, 0.05), rot=(0, r, 0), bevel=0.0)
+    box("Crack", B, magma, (0, 0.5, z), (0.6, 0.04, 0.05), rot=(0, -r, 0), bevel=0.0)
+
+# =====================================================================
+# WORLD VERSIONS OF THE EVENT HAZARDS (lane hazard ~2.8 m long, bomb ~0.75 m)
+# =====================================================================
+H = model("Desert_Buggy")  # dune buggy with a roll cage
+box("Chassis", H, stone, (0, 0, 0.5), (1.3, 2.6, 0.3), bevel=0.05)
+box("Seat", H, shade, (0, 0.2, 0.72), (0.7, 0.6, 0.2), bevel=0.02)
+for s in (-1, 1):
+    for y in (-0.95, 0.95):
+        cyl("Wheel", H, shade, (0.72 * s, y, 0.38), 0.38, 0.3, rot=(0, 90, 0), verts=12)
+        cyl("Hub", H, bronze, (0.88 * s, y, 0.38), 0.15, 0.02, rot=(0, 90, 0), verts=8)
+    cyl("CageSide", H, bronze, (0.5 * s, 0.2, 1.0), 0.04, 1.2, rot=(90, 0, 0), verts=6)
+    cyl("CagePost", H, bronze, (0.5 * s, -0.4, 0.82), 0.04, 0.6, verts=6)
+    cyl("CagePost", H, bronze, (0.5 * s, 0.8, 0.82), 0.04, 0.6, verts=6)
+    box("Headlight", H, goggle, (0.4 * s, -1.31, 0.55), (0.18, 0.03, 0.1), bevel=0.0)
+cyl("CageTop", H, bronze, (0, -0.4, 1.12), 0.04, 1.0, rot=(0, 90, 0), verts=6)
+cyl("CageTop", H, bronze, (0, 0.8, 1.12), 0.04, 1.0, rot=(0, 90, 0), verts=6)
+box("Flag", H, scarf, (0.5, 1.0, 1.55), (0.02, 0.3, 0.2), bevel=0.0)
+cyl("FlagPole", H, bronze, (0.5, 0.9, 1.3), 0.015, 0.7, verts=6)
+
+H = model("Sky_HoverCart")  # hover sled
+box("Hull", H, armor, (0, 0, 0.6), (1.3, 2.6, 0.4), bevel=0.08)
+box("Nose", H, navy, (0, -1.25, 0.6), (1.1, 0.3, 0.3), bevel=0.06)
+sphere("Canopy", H, visor, (0, 0.1, 0.9), 0.35, scale=(1.3, 1.6, 0.6), seg=10, rings=6)
+for s in (-1, 1):
+    for y in (-0.8, 0.8):
+        cyl("HoverPad", H, gun, (0.5 * s, y, 0.35), 0.22, 0.1, verts=10)
+        cyl("HoverGlow", H, jet, (0.5 * s, y, 0.29), 0.2, 0.02, verts=10)
+    box("Stripe", H, field, (0.66 * s, 0, 0.62), (0.02, 2.2, 0.08), bevel=0.0)
+    box("Headlight", H, jet, (0.4 * s, -1.41, 0.6), (0.2, 0.03, 0.1), bevel=0.0)
+
+H = model("Lava_Boulder")  # rolling magma boulder
+rock("Boulder", H, basalt, (0, 0, 0.62), 0.62, scale=(1, 1.3, 1))
+for i in range(5):
+    a = i / 5 * math.tau
+    box("Crack", H, magma, (math.sin(a) * 0.55, math.cos(a) * 0.7, 0.6 + math.sin(a * 2) * 0.2),
+        (0.05, 0.3, 0.05), rot=(0, 0, math.degrees(a)), bevel=0.0)
+sphere("Glow", H, magmaY, (0, -0.72, 0.62), 0.14, seg=8, rings=5)
+
+H = model("Lava_Rock")  # falling lava rock (replaces the bomb in the Lava Core)
+rock("Rock", H, basalt, (0, 0, 0.32), 0.3, scale=(1, 1, 1.1))
+for z in (0.22, 0.42):
+    box("Crack", H, magma, (0, -0.24, z), (0.3, 0.02, 0.04), rot=(0, z * 80, 0), bevel=0.0)
+    box("Crack", H, magma, (0.24, 0, z), (0.02, 0.3, 0.04), rot=(z * 80, 0, 0), bevel=0.0)
+
+# ---- Drop events: what falls on the red circles ----
+pianoBlack = mat("City_Piano", (0.05, 0.05, 0.06), metal=0.2, rough=0.25)
+H = model("City_Piano")  # grand piano falling from the rooftops
+box("Body", H, pianoBlack, (0, 0, 0.45), (0.9, 0.7, 0.35), bevel=0.04)
+box("Lid", H, pianoBlack, (0, 0.05, 0.75), (0.88, 0.66, 0.03), rot=(-30, 0, 0), bevel=0.0)
+box("Keys", H, white, (0, -0.38, 0.5), (0.86, 0.12, 0.05), bevel=0.0)
+for i in range(7):
+    box("BlackKey", H, pianoBlack, (-0.36 + i * 0.12, -0.39, 0.54), (0.04, 0.08, 0.03), bevel=0.0)
+for s in (-1, 1):
+    cyl("Leg", H, pianoBlack, (0.35 * s, -0.2, 0.15), 0.04, 0.3, verts=6)
+cyl("Leg", H, pianoBlack, (0, 0.25, 0.15), 0.04, 0.3, verts=6)
+
+H = model("Sky_Missile")  # missile, nose down
+cyl("Body", H, armor, (0, 0, 0.45), 0.13, 0.7, verts=10)
+cone("Nose", H, lightR, (0, 0, 0.0), 0.13, 0.0, 0.2, rot=(180, 0, 0), verts=10)
+box("Band", H, navy, (0, 0, 0.3), (0.27, 0.27, 0.05), bevel=0.0)
+for a in (0, 90):
+    box("Fin", H, navy, (0, 0, 0.78), (0.5, 0.03, 0.22), rot=(0, 0, a), bevel=0.0)
+cone("Exhaust", H, jet, (0, 0, 0.92), 0.1, 0.0, 0.2, verts=8)
+
+H = model("Sky_Jet")  # sleek fighter that fires the missiles
+cyl("Fuselage", H, armor, (0, 0, 0), 0.3, 3.2, rot=(90, 0, 0), verts=10)
+cone("Nose", H, armor, (0, -1.9, 0), 0.3, 0.0, 0.7, rot=(90, 0, 0), verts=10)
+sphere("Canopy", H, visor, (0, -0.9, 0.25), 0.25, scale=(0.9, 2.0, 0.7), seg=10, rings=6)
+box("Wing", H, navy, (0, 0.3, -0.05), (3.6, 1.1, 0.07), bevel=0.02)
+box("Tailplane", H, navy, (0, 1.4, 0.0), (1.4, 0.4, 0.06), bevel=0.0)
+for s in (-1, 1):
+    box("Fin", H, navy, (0.3 * s, 1.4, 0.4), (0.05, 0.45, 0.6), rot=(0, 15 * s, 0), bevel=0.0)
+    cyl("Rail", H, gun, (1.2 * s, 0.2, -0.15), 0.06, 0.8, rot=(90, 0, 0), verts=6)
+cyl("Engine", H, jet, (0, 1.62, 0), 0.22, 0.06, rot=(90, 0, 0), verts=10)
+
+# ---- Column events: what the charged-up column is in each world ----
+H = model("City_Manhole")  # manhole cover that blasts steam
+cyl("Ring", H, steelC, (0, 0, 0.03), 0.65, 0.06, verts=14)
+cyl("Cover", H, can, (0, 0, 0.07), 0.55, 0.05, verts=14)
+for i in range(3):
+    box("Grip", H, steelC, (0, -0.25 + i * 0.25, 0.1), (0.7, 0.05, 0.02), bevel=0.0)
+
+sandW = mat("Desert_Worm", (0.7, 0.5, 0.35), rough=0.8)
+mouthM = mat("Desert_WormMouth", (0.55, 0.05, 0.08))
+H = model("Desert_Worm")  # sandworm, 3 m tall, rises out of the sand
+for i in range(7):
+    cyl("Segment", H, sandW, (0, 0, 0.2 + i * 0.4), 0.6 - i * 0.03, 0.38, verts=12, bevel=0.03)
+cyl("Mouth", H, mouthM, (0, 0, 3.0), 0.48, 0.05, verts=12)
+for i in range(8):
+    a = i / 8 * math.tau
+    cone("Tooth", H, white, (math.sin(a) * 0.4, math.cos(a) * 0.4, 3.08), 0.06, 0.0, 0.2, verts=4)
+H = model("Desert_SandHole")  # churning sand ring that warns of the worm
+for i in range(9):
+    a = i / 9 * math.tau
+    sphere("Mound", H, dune if False else stoneD, (math.sin(a) * 0.75, math.cos(a) * 0.75, 0.0), 0.22,
+           scale=(1, 1, 0.5), seg=6, rings=4)
+
+H = model("Sky_LaserPad")  # target ring on the deck under the orbital laser
+cyl("Pad", H, gun, (0, 0, 0.02), 0.75, 0.04, verts=14)
+torus("Ring", H, lightR, (0, 0, 0.05), 0.6, 0.04)
+
+H = model("Lava_Vent")  # cracked vent that erupts into a fire geyser
+for i in range(6):
+    a = i / 6 * math.tau
+    rock("VentRock", H, basaltL, (math.sin(a) * 0.7, math.cos(a) * 0.7, 0.1), 0.2)
+cyl("Pool", H, magma, (0, 0, 0.03), 0.55, 0.04, verts=10)
+
+# ---------------- EXPORT ----------------
+def export(root_obj, filename):
+    bpy.ops.object.select_all(action="DESELECT")
+    root_obj.select_set(True)
+    for c in root_obj.children_recursive:
+        c.select_set(True)
+    bpy.ops.export_scene.fbx(
+        filepath=os.path.join(OUT_DIR, filename),
+        use_selection=True,
+        object_types={"EMPTY", "MESH"},
+        apply_scale_options="FBX_SCALE_UNITS",
+        axis_forward="-Z",
+        axis_up="Y",
+        bake_space_transform=True,
+        use_mesh_modifiers=True,
+        mesh_smooth_type="FACE",
+        add_leaf_bones=False,
+    )
+
+# Lay them out in a grid (one row per world) to look at them together.
+for i, r in enumerate(ROOTS):
+    r.location = ((i % 4) * 3.0, -(i // 4) * 4.0, 0)
+
+if OUT_DIR:
+    for r in ROOTS:
+        loc = r.location.copy()
+        r.location = (0, 0, 0)
+        export(r, "Enemy_" + r.name + ".fbx")
+        r.location = loc

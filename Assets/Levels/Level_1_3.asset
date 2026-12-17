@@ -1,0 +1,41 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 13417fd176eda94478bb8020e2615ce0, type: 3}
+  m_Name: Level_1_3
+  m_EditorClassIdentifier: Assembly-CSharp::LevelData
+  levelName: 1-3
+  title: Scrap King
+  world: 0
+  intro: THE SCRAP KING IS COMING
+  winScore: 300
+  scorePerSecond: 10
+  reward: 6
+  throwIntervalStart: 2.6
+  throwIntervalMin: 1.7
+  purpleAt: 50
+  redAt: -1
+  blueAt: -1
+  bouncerAt: -1
+  explosiveAt: -1
+  turretsAt: 80
+  barrierAt: -1
+  extraThrowersFrom: -1
+  extraThrowersUntil: -1
+  carsAt: 30
+  bombsAt: 70
+  lasersAt: 110
+  windAt: -1
+  hazardEvery: 10
+  bossPrefab: {fileID: 1907713766765457797, guid: 3b613311a4d07de47af67f188da63f7f, type: 3}
+  bossName: SCRAP KING
+  bossAt: 160
+  bossEnragedAt: 250
