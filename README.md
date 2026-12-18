@@ -51,9 +51,9 @@ The on-screen **FLIP** and **Pause** buttons appear only during active gameplay 
 
 Spend orbs on character skins in the main menu. Choose from Classic, Pirate, Mummy, Knight, Pilot, Robot, Skeleton, Ninja, Astronaut and Magma Golem.
 
-## Development
+## Gameplay video
 
-See the [task board](TASK_BOARD.md) and [test plan](TEST_PLAN.md).
+[Download the full gameplay demo (MP4, 6 min 31 sec)](https://github.com/Mohab101540/Dodgy.EXE/releases/tag/gameplay-final-2026) to see all four worlds and the final Magma Titan encounter.
 
 ## Team
 
