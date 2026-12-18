@@ -8,11 +8,13 @@ public static class Progress
 
     // The level to load; survives the scene reload. Reset each Play because domain reload is off.
     public static int CurrentLevel;
+    public static bool InCampaign;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetStatics()
     {
         CurrentLevel = 0;
+        InCampaign = false;
     }
 
     // How many levels can be played (the first is always open).

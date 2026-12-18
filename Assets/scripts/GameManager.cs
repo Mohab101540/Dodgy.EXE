@@ -137,6 +137,8 @@ public class GameManager : MonoBehaviour
     private bool bossPhaseTwo = false;
     private LevelData level;
     private int levelIndex;
+    static readonly string[] MapScenes = { "City", "Desert", "SkyBase", "LavaCore" };
+    public bool DirectMap { get; private set; }
     private GameObject currentBoss;
 
     private MenuManager menu;
@@ -406,6 +408,11 @@ public class GameManager : MonoBehaviour
             return;
 
         levelIndex = Mathf.Clamp(Progress.CurrentLevel, 0, levels.Length - 1);
+        // Opening a map directly in the editor starts its first level without changing unlocks.
+        int world = System.Array.IndexOf(MapScenes, gameObject.scene.name);
+        DirectMap = world >= 0 && !Progress.InCampaign;
+        if (DirectMap)
+            levelIndex = System.Array.FindIndex(levels, item => item != null && item.world == world);
         level = levels[levelIndex];
 
         winScore = level.winScore;
@@ -794,7 +801,7 @@ public class GameManager : MonoBehaviour
         // Clearing a level opens the next one and pays out orbs.
         int levelReward = 0;
 
-        if (won && level != null)
+        if (won && level != null && !DirectMap)
             levelReward = Progress.CompleteLevel(levelIndex, level.reward);
 
         // Also writes the high score to disk.
@@ -807,7 +814,7 @@ public class GameManager : MonoBehaviour
         if (menu != null)
         {
             menu.ShowEndScreen(won, Mathf.FloorToInt(score), orbsThisRun, levelReward,
-                won && level != null && levelIndex + 1 < levels.Length);
+                won && !DirectMap && level != null && levelIndex + 1 < levels.Length);
         }
         else if (gameOverText != null)
         {
@@ -838,6 +845,22 @@ public class GameManager : MonoBehaviour
     // =============================================
     // RESTART
     // =============================================
+
+    public void LoadLevel(int index)
+    {
+        Progress.CurrentLevel = index;
+        Progress.InCampaign = true;
+        Time.timeScale = 1f;
+        SceneManager.LoadScene(MapScenes[levels[index].world]);
+    }
+
+    public void LoadMainMenu()
+    {
+        Progress.InCampaign = false;
+        Progress.CurrentLevel = 0;
+        Time.timeScale = 1f;
+        SceneManager.LoadScene(0);
+    }
 
     public void RestartGame()
     {

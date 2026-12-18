@@ -8,9 +8,18 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/_Recovery/0 (1).unity
     guid: 80d7daaef2d221244bd2b54c61425c59
-  - enabled: 0
-    path: Assets/Scenes/SampleScene.unity
-    guid: 99c9720ab356a0642a771bea13969a05
+  - enabled: 1
+    path: Assets/Scenes/City.unity
+    guid: 768b9bd55e7e4572a241d3c991a3e9ae
+  - enabled: 1
+    path: Assets/Scenes/Desert.unity
+    guid: 0c1e5ef3ca594faf862c4ead7749fa57
+  - enabled: 1
+    path: Assets/Scenes/SkyBase.unity
+    guid: 8d6a3e06d06c4a9795ed1872b13609eb
+  - enabled: 1
+    path: Assets/Scenes/LavaCore.unity
+    guid: 47b27436a15d43bf9c61622a09989c38
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
   m_UseUCBPForAssetBundles: 0

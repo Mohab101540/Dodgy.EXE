@@ -78,7 +78,7 @@ public class MenuManager : MonoBehaviour
         gameManager = manager;
         player = FindFirstObjectByType<PlayerMovement>();
 
-        if (skipMenuOnLoad)
+        if (skipMenuOnLoad || manager.DirectMap)
         {
             skipMenuOnLoad = false;
             StartRun();
@@ -209,8 +209,8 @@ public class MenuManager : MonoBehaviour
         if (index >= Progress.Unlocked)
             return;
 
-        Progress.CurrentLevel = index;
-        Restart();
+        skipMenuOnLoad = true;
+        gameManager.LoadLevel(index);
     }
 
     public void ShowLevelSelect()
@@ -234,7 +234,7 @@ public class MenuManager : MonoBehaviour
     public void MainMenu()
     {
         skipMenuOnLoad = false;
-        gameManager.RestartGame();
+        gameManager.LoadMainMenu();
     }
 
     public void Quit()
