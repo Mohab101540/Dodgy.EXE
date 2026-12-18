@@ -127,7 +127,16 @@ public class MenuManager : MonoBehaviour
         pausePanel.SetActive(panel == pausePanel);
         endPanel.SetActive(panel == endPanel);
         levelSelectPanel.SetActive(panel == levelSelectPanel);
-        pauseButton.gameObject.SetActive(state == State.Playing);
+
+        // Touch buttons only on an Android build, and only while a run is being played.
+        // Every screen change comes through here, so nothing else can turn them back on.
+        bool showTouchButtons = PlatformControls.ShowMobileControls && state == State.Playing;
+
+        if (pauseButton != null)
+            pauseButton.gameObject.SetActive(showTouchButtons);
+
+        if (player != null && player.jumpButton != null)
+            player.jumpButton.gameObject.SetActive(showTouchButtons);
     }
 
     public void ShowMainMenu()

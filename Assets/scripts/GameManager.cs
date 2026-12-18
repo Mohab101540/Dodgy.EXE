@@ -179,7 +179,7 @@ public class GameManager : MonoBehaviour
 
         if (controlsHintText != null)
         {
-            controlsHintText.text = Application.isMobilePlatform
+            controlsHintText.text = PlatformControls.ShowMobileControls
                 ? "Swipe to move   |   FLIP to backflip   |   Grab green orbs"
                 : "A / D to move   |   Space to backflip   |   Grab green orbs";
         }
