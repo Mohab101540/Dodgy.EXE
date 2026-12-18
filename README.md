@@ -1,17 +1,29 @@
 # Dodgy.EXE
 
-A 3D arcade dodge and boss-survival game for Android and PC. Dodge a lava-arena boss, its turrets and its explosives by moving and backflipping, and reach a score of 351 to win.
+Dodgy.EXE is a 3D arcade survival game for Android and PC. Dodge traffic in City, avoid sandworms in Desert, fight the jet stream in Sky Base and survive meteor showers in Lava Core. The campaign spans **12 levels across four worlds**, each ending with a boss.
 
 Game Design (DMVR504), Fall 2026, ESLSCA University. Instructor: Dr. Arafa Taher.
 
-## Run it
+## Run the campaign
 
-1. Clone this repository.
-2. Open the folder in Unity Hub with Unity **6000.3.20f1**.
-3. Open the main scene `Assets/_Recovery/0 (1).unity`.
-4. Press Play, then choose **Play** in the menu.
+1. Clone the repository and open the project in Unity Hub with Unity **6000.3.20f1**.
+2. Open [the main menu scene](Assets/_Recovery/0%20%281%29.unity) at `Assets/_Recovery/0 (1).unity`.
+3. Press Play in Unity, choose **Play** in the game menu and select an unlocked level. New players start at **1-1 First Steps**.
 
-For Android: switch the build target to Android, set landscape orientation, build an APK and install it on a phone.
+For Android, switch the build target to Android, use landscape orientation, build an APK and install it on your phone.
+
+## Open a map in Unity
+
+In the Project window, open **Assets → Scenes**, double-click a map and press Play. This starts the world's first level immediately, even if the world is locked in the campaign. Direct play keeps collected orbs and best scores. It skips campaign unlocks and level completion rewards.
+
+| Scene | Level 1 | Level 2 | Level 3 (boss) |
+|---|---|---|---|
+| [City](Assets/Scenes/City.unity) | First Steps (150) | Rush Hour (200) | Scrap King (300) |
+| [Desert](Assets/Scenes/Desert.unity) | Dune Patrol (220) | Sandstorm (260) | Sand Tyrant (340) |
+| [Sky Base](Assets/Scenes/SkyBase.unity) | Cloud Deck (260) | Air Raid (300) | Warlord (380) |
+| [Lava Core](Assets/Scenes/LavaCore.unity) | Heat Wave (300) | Meltdown (340) | Magma Titan (420) |
+
+Numbers in parentheses are the scores needed to clear each level. The campaign uses these same four scenes. Edit the scene to change a map's layout, or select a [level asset](Assets/Levels) in the Inspector to adjust its target score, throw speed, projectile types, hazards, boss timing and orb reward.
 
 ## Controls
 
@@ -24,32 +36,18 @@ For Android: switch the build target to Android, set landscape orientation, buil
 
 ## How to play
 
-- Your score rises while you survive. Green orbs give +25 score and one orb for the shop, and vanish after 6 seconds.
-- One hit from any projectile, explosion or boss attack ends the run.
-- Orange aim lines and red circles show where attacks will land. The backflip lifts you over low shots but does not make you invulnerable.
-- Reach 351 to win. Spend saved orbs on colours in the shop.
+- **Survive to the target score.** Your score rises over time. Each green orb adds 25 points and one shop orb. On boss levels, stay alive until you reach the target.
+- **Watch the warnings.** Aim lines and landing circles show incoming attacks. Shots can split, bounce, curve or home in on you. A backflip clears low shots, but you can still get hit in the air.
+- **Learn each map.** Watch for falling pianos in City, sandworms in Desert, orbital lasers in Sky Base and fire geysers in Lava Core.
+- **Unlock the next level.** Clear a campaign level to earn orbs and open the next challenge. The first clear pays double. Progress and best score are saved locally.
 
-| Score | What happens |
-|---|---|
-| 0 | Thrower shots only |
-| 50 | Side turrets and purple shots |
-| 75 | Blue slow shots |
-| 100 | Red split shots, double throwers, lane barriers |
-| 125 | Bouncing shots |
-| 150 | Yellow split shots and explosives |
-| 201 | Boss arrives |
-| 276 | Boss enters a faster second phase |
-| 351 | You win |
+## Shop
 
-The thresholds are fields on `GameManager`.
+Spend orbs on character skins in the main menu. Choose from Classic, Pirate, Mummy, Knight, Pilot, Robot, Skeleton, Ninja, Astronaut and Magma Golem.
 
-## Status
+## Development
 
-Done: full run from menu to win or lose, backflip, turrets, boss, explosives, orbs, pause, How to Play, shop colours, saved best score, Android APK.
-
-Planned: power-up orbs, boss defeat sequence, endless mode, shop skins, object pooling.
-
-See [TASK_BOARD.md](TASK_BOARD.md) and [TEST_PLAN.md](TEST_PLAN.md).
+See the [task board](TASK_BOARD.md) and [test plan](TEST_PLAN.md).
 
 ## Team
 
