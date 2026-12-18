@@ -25,9 +25,15 @@ In the Project window, open **Assets → Scenes**, double-click a map and press 
 
 Numbers in parentheses are the scores needed to clear each level. The campaign uses these same four scenes. Edit the scene to change a map's layout, or select a [level asset](Assets/Levels) in the Inspector to adjust its target score, throw speed, projectile types, hazards, boss timing and orb reward.
 
+## Background music
+
+City and Desert (worlds 1 and 2) use the new arcade track, `Dodge_Arcade_Music.mp3`. Sky Base and Lava Core (worlds 3 and 4) use the original `music.wav`, which also plays in the main menu.
+
 ## Controls
 
-| Action | Keyboard | Touch |
+The on-screen **FLIP** and **Pause** buttons appear only during active gameplay in the Android app. On PC and in Unity Play Mode, use **Space** to backflip and **Esc** to pause or resume. The buttons stay hidden in the Editor even when Android is the selected build target.
+
+| Action | PC and Unity Editor | Android app |
 |---|---|---|
 | Move left / right | A / D or arrow keys | Swipe left or right |
 | Backflip | Space, W or Up | FLIP button |
